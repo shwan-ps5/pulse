@@ -17,6 +17,12 @@ starting another game does not have to rediscover it. Tags: **[V]** verified on 
 - libc `opendir()` fails with `EPERM` on `/mnt`, `/mnt/usb0`, `/data`, `/download0` and `/app0/assets/songs`. **But raw `open(path, O_RDONLY | O_DIRECTORY)` followed
   by `getdents()` lists `/app0/assets/songs`** (192 entries, 304 songs below it). `fopen()` of files in the app folder and writes to
   `/download0` work. The other roots have not been retried with the raw call [?]; the game keeps an `index.txt` list as a last resort. [V]
+- `getdents()` on a title folder on internal storage (`/data/homebrew/<TITLEID>`) needs a read of at least 64 KiB: smaller ones fail with `EINVAL` or list
+  nothing, while 8 KiB was enough from USB. The result can be padded with records whose `d_fileno` is 0, which must be skipped. 64 KiB lists `/app0/assets/songs`
+  from internal storage and `/download0/songs` [V]; the 8 KiB failure comes from issue #1 and other titles' measurements [?].
+- `/mnt/usbN` and `/data` are visible to a title only through ShadowMountPlus fakelib binds (`/data` always, `/mnt/usb0` only when the title runs from USB). `/mnt/usb0/songs` lists from a USB install. [V]
+- User music belongs outside the app folder: a store update replaces it and an uninstall deletes it (from the store's docs). `/download0` is a fixed image
+  (`downloadDataSize` 256 MiB in `param.json`; `/user/download/<TITLEID>/download0.dat` on the console) shared with the cache and scores, so it only suits a small library. [V]
 - `/download0` is the title's persistent writable folder (settings, scores, cache). From FTP it appears at
   `/mnt/sandbox/<TITLEID>_000/download0/` only while the title runs. [V]
 - The console keeps its own copies of `sce_sys` (icon, backgrounds, `param.json`) made when the title is first registered, in

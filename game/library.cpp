@@ -4,7 +4,8 @@
 //   (~2-7 s on console) then write. bump kMapperVersion (library.h) whenever mapper/analysis output changes.
 // !: the console title sandbox refuses opendir() on most paths (EPERM, seen on /mnt/*, /data, /download0); fopen of files
 //   works. so scanDir falls back to readIndex(): <dir>/index.txt lines "relative/path.mp3[<TAB>size]" (tools/make-index.py).
-//   /app0/assets/songs (the app folder) is the supported location; listing there is expected but unverified.
+//   /app0/assets/songs (the app folder, wherever the title is installed) is the supported location; raw open + getdents lists it.
+//   getdents needs a 64 KiB read on internal storage (/data/homebrew); see listDir.
 #include "library.h"
 
 #include <dirent.h>
@@ -161,16 +162,26 @@ bool listDir(const std::string &dir, std::vector<DirItem> &out, bool probe) {
       report += std::string(", ") + t.label + " " + std::to_string(errno);
       continue;
     }
-    char buf[8192];
+    // !: internal-storage title folders refuse (EINVAL) or empty out reads under one 64 KiB block; 8 KiB only worked on USB.
+    // T: main thread only, and scanDir recurses after this returns, so one static buffer is safe.
+    alignas(8) static char buf[64 * 1024];
     long total = 0;
-    for (int n; (n = getdents(fd, buf, sizeof buf)) > 0;) {
+    int n;
+    while ((n = getdents(fd, buf, sizeof buf)) > 0) {
       for (int off = 0; off < n;) {
         const dirent *e = (const dirent *)(buf + off);
-        if (e->d_name[0] != '.' && e->d_reclen > 0) out.push_back({e->d_name, kind(e->d_name, e->d_type)}), total++;
+        // W: the console pads the buffer with d_fileno==0 records after the real ones.
+        if (e->d_fileno && e->d_name[0] != '.' && e->d_reclen > 0) out.push_back({e->d_name, kind(e->d_name, e->d_type)}), total++;
         off += e->d_reclen > 0 ? e->d_reclen : n;
       }
     }
+    const int readErr = n < 0 ? errno : 0;
     close(fd);
+    // W: no entries must not count as listed, or scanDir never reaches index.txt.
+    if (total == 0) {
+      report += std::string(", ") + t.label + " getdents " + std::to_string(readErr);
+      continue;
+    }
     if (probe) platform::log("library: %s: listed through %s (%ld entries)", dir.c_str(), t.label, total);
     return true;
   }

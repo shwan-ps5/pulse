@@ -62,14 +62,20 @@ The decisions are unit-tested (game_test #13 human bot, #14 clash); the motor is
 
 ## persistent files
 `<STORAGE>` = `/download0/` console, `build/` desktop. settings.txt "paletteId swap bgMode area hands plainSabers hints seated"; seeds.txt "id seed"; scores.txt
-"id[~seed]:diff score acc combo plays [rating]"; blade-axis.txt; cache/*.pulse. Songs: `/app0/assets/songs/**.mp3` (+ optional index.txt).
+"id[~seed]:diff score acc combo plays [rating]"; blade-axis.txt; cache/*.pulse. Songs: `/mnt/usbN/songs`, `<STORAGE>songs` (user music) and `/app0/assets/songs` (shipped), all `**.mp3` (+ optional index.txt).
 .pulse format: see mapper.cpp write()/read(). index.txt: "relative/path.mp3[<TAB>bytes]" per line.
 
 ## console hazards (all observed on hardware; do not relearn them; the full platform notes are in docs/PS5-VR2-NOTES.md)
 - Title sandbox: libc opendir() returns EPERM (errno 1) for /mnt, /mnt/usb0, /data, /download0 and /app0/assets/songs, but raw
   open(path, O_RDONLY|O_DIRECTORY) + getdents() WORKS on /app0/assets/songs (verified: "listed through open(dir)"). library.cpp listDir()
   tries opendir first, then the raw routes, and logs each errno for a root folder that cannot be listed. index.txt is only the fallback
-  (readIndex). Other roots (/download0, /mnt/usb0) were not retried with the raw call: try it before assuming they are closed.
+  (readIndex). Raw listing also works on /download0/songs (verified 2026-11-09). /mnt/usbN and /data exist in the sandbox only as ShadowMountPlus fakelib
+  binds (log: /data always, /mnt/usb0 only when run from USB): do not rely on them.
+- User songs belong outside the app folder: a store update replaces the whole app folder (old one parked in prosperostore/previous until the next update), uninstall deletes it.
+  /mnt/usb0/songs for a USB install (verified 2026-11-09, needs the fakelib bind); /download0/songs otherwise, but /download0 is a fixed image (param.json downloadDataSize 256 MiB) shared with cache and scores.
+- getdents buffer must be >= 64 KiB: 8 KiB listed fine from USB but internal installs (/data/homebrew, the store's default) showed no songs (issue #1).
+  Reads can come back padded with d_fileno==0 records: skip them. A route yielding no entries must not count as listed, or index.txt is never tried.
+  64 KiB verified on our console from internal storage 2026-11-09; the 8 KiB failure itself is from issue #1 and other titles' measurements.
 - Heap: runtime default 128 MiB; main.cpp defines `ps5_opengl_heap_size`=1 GiB (falls back by halving). Free the previous song before
   decoding the next (loadSongEntry). Tracks > ~17 min are refused (mp3.cpp kMaxSamples). Measured: heap in use 60-143 MiB per song.
 - In VR the title must NOT present flat frames (drawFlat/platform::swap): the flat bloom path crashed the console. Loading screens

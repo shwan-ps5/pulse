@@ -21,9 +21,9 @@ Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another
 
 ## Install
 
-The latest beta is on the [Releases page](https://github.com/shwan-ps5/pulse/releases): download `Pulse-01.000.000.zip` (check it against the SHA-256 in the release notes). It is a beta: tested on one PS5 with a PS VR2, so reports from other setups are welcome. Or build the zip yourself with `bash ps5/release.sh` (see Building).
+The latest beta is on the [Releases page](https://github.com/shwan-ps5/pulse/releases): download `Pulse-01.000.001.zip` (check it against the SHA-256 in the release notes). It is a beta: tested on one PS5 with a PS VR2, so reports from other setups are welcome. Or build the zip yourself with `bash ps5/release.sh` (see Building).
 
-1. Copy the `PPSA99993` folder from the release zip to your mounted app location (for example `/mnt/usb0/PPSA99993`).
+1. Install Pulse from ProsperoStore, or copy the `PPSA99993` folder from the release zip to `/data/homebrew/PPSA99993` on internal storage. A USB or extended drive works too (for example `/mnt/usb0/PPSA99993`).
 2. Start the jailbreak and mount it as usual, then launch Pulse from the home screen.
 
 The release carries one generated demo song, "Neon Run". It makes no network connections and does not ask for any
@@ -32,7 +32,7 @@ sandbox in it. Development builds (`ps5/build.sh`) can also send their log to a 
 
 ## Adding your own music
 
-Copy MP3s (in any folders) into `PPSA99993/assets/songs/`, then choose **Options, Rescan Music** in the game: new songs appear without
+Keep your MP3s (in any folders) outside the game's own folder, so updates and uninstalls leave them alone. If Pulse runs from a USB drive, put them in a `songs` folder at the top of that drive (`/mnt/usb0/songs/`). If it runs from internal storage, start Pulse and, while it is running, copy them by FTP to `/mnt/sandbox/PPSA99993_000/download0/songs/`, creating the folder if needed; that space is limited to about 250 MB in total. Songs in the game's own `assets/songs/` folder also work, but a store update replaces that whole folder and an uninstall deletes it. Then choose **Options, Rescan Music** in the game: new songs appear without
 restarting. No list file is needed: the game opens the folder directly (the console refuses the usual way of listing a folder, so the
 game uses a lower-level call that works; the log says `listed through open(dir)`). Songs are read by their ID3 tags (artist, title, cover
 picture) and fall back to the file name. Tracks over about 17 minutes are skipped. Maps are cached in `/download0/cache` the first
