@@ -46,7 +46,10 @@ starting another game does not have to rediscover it. Tags: **[V]** verified on 
 
 ## PS VR2 headset
 - Libraries: `libSceHmd2` and `libSceVrTracker2` loaded with `sceSysmoduleLoadModule` + `sceKernelLoadStartModule` from the system library
-  folder; functions by `sceKernelDlsym`, else by fixed export offsets that are firmware 13.60 only. Structures follow the PS5VR project. [V]
+  folder; functions by `sceKernelDlsym`, else by fixed export offsets. Structures follow the PS5VR project. [V] on 13.60
+- Offsets: `platform/vr_exports.h` (from PS5VR's tables via `tools/gen-vr-exports.py`), one table per library build for 5.50-13.60.
+  The first table whose anchor string matches the loaded library is used; the log says which ("by export offsets, table N").
+  Only 13.60 is run with Pulse; PS5VR ran 13.60 and 12.40; others matched against the firmware's libraries only. [?] off 13.60
 - Pipeline: eye buffers of 2048 x 2048 per eye (both eyes side by side in one 4096 x 2048 texture), rendered at 60 Hz and reprojected to 120 Hz;
   `waitSlot` paces the loop to the headset, `begin` gives the predicted eye poses, `submit` hands the buffer over. [V]
 - The headset reads memory in the GPU's 64 KiB-block tiled layout. Copy the GL texture with a compute shader into a persistently mapped GL buffer
@@ -79,5 +82,5 @@ a thread that loops fill + output is paced by it. Keep the callback lock-free (t
 
 ## Open questions
 Standard PS5 (not Pro) behaviour and speed; frame cost of the heavier backgrounds in VR; Sense haptics and finger touch; the "something went
-wrong" on closing from the PS menu; the flat TV view flashing when the title presents its own frames; other firmware versions (the headset code
-only has 13.60 offsets).
+wrong" on closing from the PS menu; the flat TV view flashing when the title presents its own frames; other firmware versions (offsets for 5.50-13.60
+are in, only 13.60 run with Pulse).

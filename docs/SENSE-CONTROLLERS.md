@@ -89,7 +89,7 @@ Each entry says what was tried, so nobody repeats it. Firmware 13.60, a title la
 3. **Finger touch and proximity.** Not decoded; probably in the touch fields after offset 52 of the `scePadReadState` data.
 4. **Left Create button bit.** Not seen by the title: the system takes it and opens its capture menu (screenshots and video), which works as expected. Whether the bit also reaches `scePadReadState` (0x1 expected) is unconfirmed, so do not rely on it for game input.
 5. **Pose latency.** Controller pose against the display is not measured.
-6. **Other firmware.** Hmd2 and VrTracker2 offsets are for 13.60 only; unknown firmware resolves by dlsym or the headset fails to init.
+6. **Other firmware.** Hmd2 and VrTracker2 offsets cover 5.50-13.60 (`platform/vr_exports.h`), only 13.60 run with Pulse; a firmware no table matches resolves by dlsym or the headset fails to init.
 7. **Standard (non-Pro) PS5.** Not tested; speed and heavier backgrounds in VR are unknown there.
 
 Found something? Open a pull request with the log lines that prove it; see CONTRIBUTING.md.

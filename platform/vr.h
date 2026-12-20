@@ -1,7 +1,7 @@
 #pragma once
 
 // The headset. vr_ps5.cpp drives PS VR2 through Hmd2 and VrTracker2, after PS5VR
-// (github.com/theghostonline/PS5VR, GPL-3.0); vr_desktop.cpp simulates a slowly turning head so the
+// (github.com/theghostonline1/PS5VR, GPL-3.0); vr_desktop.cpp simulates a slowly turning head so the
 // rest of the test runs on a PC.
 #include <cstdint>
 

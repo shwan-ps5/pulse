@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/440491c6-80c6-482c-9823-6607f0f54336
 
 Some videos to give you an idea of how it looks / plays. The music in them is "Neon Run", an original track synthesised by a script in this repo (`tools/makedemo.py`), so there is no copyrighted music in the footage. In the second clip the soundtrack was added afterwards, so it does not follow the cuts exactly.
 
-Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another way to mount native app folders).
+Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another way to mount native app folders). The headset code has offsets for firmware 5.50 to 13.60, but only 13.60 has been tested with Pulse, so please report how it goes on other firmware (the log names the offset table it used). Other firmware falls back to a flat view on the TV.
 
 ## Install
 
@@ -80,12 +80,12 @@ Needs the PS5 OpenGL SDK, the native app boilerplate and the payload SDK checked
 
 Pulse stands on a lot of other people's work:
 
-- [ps5-opengl](https://github.com/blackbearreloaded/ps5-opengl) and the [native app boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate), by BlackBearReloaded: OpenGL 4.6 on the PS5 and the app packaging. Without them there is no picture.
+- [ps5-opengl](https://github.com/darkxex/ps5-opengl) and the [native app boilerplate](https://github.com/darkxex/ps5-native-app-boilerplate), by darkxex (formerly BlackBearReloaded): OpenGL 4.6 on the PS5 and the app packaging. Without them there is no picture.
 - The [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) and everyone behind the PS5 jailbreak, for the toolchain and the way in.
-- [PS5VR](https://github.com/theghostonline/PS5VR), by theghostonline: the PS VR2 headset, Sense controller and audio output handling that `platform/vr_ps5.cpp` follows.
+- [PS5VR](https://github.com/theghostonline1/PS5VR), by theghostonline1: the PS VR2 headset, Sense controller and audio output handling that `platform/vr_ps5.cpp` follows, and the per-firmware export offsets in `platform/vr_exports.h`.
 - [Mesa](https://www.mesa3d.org/) and the OpenGNM projects, which ps5-opengl is built on.
 - ShadowMountPlus, for mounting the app from a USB stick.
-- The [PS5 homebrew catalog](https://github.com/blackbearreloaded/ps5-homebrew-catalog), also by BlackBearReloaded, for somewhere to list it.
+- The [PS5 homebrew catalog](https://github.com/darkxex/ps5-homebrew-catalog), also by darkxex, for somewhere to list it.
 - [minimp3](https://github.com/lieff/minimp3) by lieff, [stb_image](https://github.com/nothings/stb) by Sean Barrett, and the DejaVu fonts (Bitstream Vera).
 
 ## Contributing

@@ -3,14 +3,14 @@
 Pulse is licensed GPL-3.0-or-later (see LICENSE). It links the PS5 OpenGL runtime (libPS5OpenGL, GPL-3.0-or-later,
 which carries Mesa and other components under their own licences) and is built with the native app boilerplate and the
 PS5 Payload SDK. Their notices ship with those projects:
-https://github.com/blackbearreloaded/ps5-native-app-boilerplate, https://github.com/ps5-payload-dev/sdk, and the
+https://github.com/darkxex/ps5-native-app-boilerplate, https://github.com/ps5-payload-dev/sdk, and the
 `THIRD_PARTY_NOTICES.md` and `LICENSES/` of the PS5 OpenGL SDK.
 
 ## Included in this repository
 
 | Component | Where | Licence |
 | --- | --- | --- |
-| PS5VR (theghostonline) | `platform/vr_ps5.cpp`, `platform/vr_eyes.cpp` and parts of `platform/platform_ps5.cpp` follow its PS VR2, Sense and audio-out handling; marked in those files | GPL-3.0-or-later |
+| PS5VR (theghostonline1) | `platform/vr_ps5.cpp`, `platform/vr_eyes.cpp` and parts of `platform/platform_ps5.cpp` follow its PS VR2, Sense and audio-out handling; marked in those files. `platform/vr_exports.h` is generated from its export tables | GPL-3.0-or-later |
 | minimp3 (lieff) | `audio/minimp3.h` | CC0 1.0, public domain dedication |
 | stb_image v2.30 (Sean Barrett) | `third_party/stb_image.h` | Public domain or MIT, at your option (text at the end of the file) |
 | DejaVu Sans Bold | rasterised into `render/fontatlas.h` by `tools/bakefont.py` | Bitstream Vera licence, below |

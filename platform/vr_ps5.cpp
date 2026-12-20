@@ -1,7 +1,7 @@
 // PS VR2 through the system's Hmd2 and VrTracker2 libraries. A port of PS5VR's app/src/app_vr.c
-// (github.com/theghostonline/PS5VR, Copyright the PS5VR author, GPL-3.0-or-later), cut down to what
-// a game needs: the 13.60 export table, headset and tracker setup, reprojection at 120 Hz with
-// half-rate (60 fps) rendering, and one side-by-side eye buffer per frame described by a GPU texture
+// (github.com/theghostonline1/PS5VR, Copyright the PS5VR author, GPL-3.0-or-later), cut down to what
+// a game needs: the export tables (vr_exports.h, firmware 5.50-13.60), headset and tracker setup, reprojection
+// at 120 Hz with half-rate (60 fps) rendering, and one side-by-side eye buffer per frame described by a GPU texture
 // descriptor. Changes from PS5VR: eye positions for 3D scenes (it renders video at infinity), and
 // eye buffers that may be linear or tiled, at addresses the caller provides.
 //
@@ -13,7 +13,8 @@
 //   stop()          on exit
 // The headset takes a picture rendered at the 60 Hz slot and re-warps it to the newest head pose twice per frame, so
 // small delays in drawing do not show as lag, but a missed slot does. Everything here talks to private system
-// libraries by structure layouts reverse-engineered by the PS5VR project; the offsets are firmware 13.60 only.
+// libraries by structure layouts reverse-engineered by the PS5VR project. Offsets: vr_exports.h, one table per library
+// build; hardware-verified by Pulse on 13.60 only (PS5VR also ran 12.40), the rest matched by anchor and untested here.
 
 #include <cmath>
 #include <cstdarg>
@@ -24,6 +25,7 @@
 #include "platform.h"
 #include "vmath.h"
 #include "vr.h"
+#include "vr_exports.h"
 
 extern "C" {
 int sceSysmoduleLoadModule(uint32_t id);
@@ -106,50 +108,10 @@ struct SizeAlign {
 HMD2_FUNCS(DECLARE_PTR)
 VRTRACKER2_FUNCS(DECLARE_PTR)
 
-// Firmware 13.60 export offsets, from PS5VR's vr_exports_1360.h (tools/gen_export_table.py). An app
-// may not dlsym these; they are used only after the module's name and an anchor string check out.
-struct ExportSig {
-  const char *name;
-  uint32_t offset;
-};
-struct ExportAnchor {
-  uint32_t va;
-  const char *text;
-};
-const ExportSig kHmd2Exports[] = {
-    {"sceHmd2Initialize", 0x2a670},
-    {"sceHmd2Terminate", 0x2a710},
-    {"sceHmd2Open", 0x2a740},
-    {"sceHmd2Close", 0x2a8e0},
-    {"sceHmd2GetDeviceInformation", 0x2ab90},
-    {"sceHmd2GetFieldOfViewWithoutHandle", 0x27940},
-    {"sceHmd2ReprojectionQueryBufferSizeAlign", 0x218c0},
-    {"sceHmd2ReprojectionQueryDisplayBufferSizeAlign", 0x21940},
-    {"sceHmd2ReprojectionInitialize", 0x21a00},
-    {"sceHmd2ReprojectionTerminate", 0x21df0},
-    {"sceHmd2ReprojectionEnableVrMode", 0x21f00},
-    {"sceHmd2ReprojectionDisableVrMode", 0x21f90},
-    {"sceHmd2ReprojectionBeginFrame", 0x220d0},
-    {"sceHmd2ReprojectionGetPredictedDisplayTime", 0x220e0},
-    {"sceHmd2ReprojectionSetRenderConfig", 0x22130},
-    {"sceHmd2ReprojectionSetParam", 0x22110},
-    {"sceHmd2ReprojectionGetMirroringWorkMemorySizeAlign", 0x221b0},
-    {"sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign", 0x221c0},
-    {"sceHmd2ReprojectionEnableMirroring", 0x221d0},
-    {"sceHmd2ReprojectionDisableMirroring", 0x22250},
-    {"sceHmd2ReprojectionSetMirroringOption", 0x222c0},
-    {"sceHmd2SetVibration", 0x2ae00},
-};
-const ExportAnchor kHmd2Anchor = {0x7c686, "Not Initialized"};
-const ExportSig kVrTracker2Exports[] = {
-    {"sceVrTracker2QueryMemory", 0xe0},
-    {"sceVrTracker2Initialize", 0x230},
-    {"sceVrTracker2Finalize", 0x1140},
-    {"sceVrTracker2RegisterDevice", 0x11e0},
-    {"sceVrTracker2UnregisterDevice", 0x13d0},
-    {"sceVrTracker2GetResult", 0x2890},
-};
-const ExportAnchor kVrTracker2Anchor = {0x1225e5, "MININLIERS-FOR-MULTICAMSTRICTGRAVITYBOOT"};
+// Export offsets per firmware (vr_exports.h, generated from PS5VR's tables). An app may not dlsym these; a table
+// is used only after the module's name and that table's anchor string check out.
+using vrx::ExportAnchor;
+using vrx::ExportTable;
 
 struct Slot {
   const char *name;
@@ -243,21 +205,26 @@ uintptr_t moduleBase(int h, const char *file, const ExportAnchor &anchor) {
 }
 
 // Fills each function pointer in `slots`: by name through sceKernelDlsym when the module exports it, otherwise at
-// base + offset from `table` (the offsets are firmware 13.60 only). False if any function stays unresolved.
-bool resolve(int h, const char *file, Slot *slots, size_t n, const ExportSig *table, size_t tableN,
-             const ExportAnchor &anchor) {
+// base + offset from the first of `tables` whose anchor checks out (newest firmware first). Logs the table tag once.
+// False if any function stays unresolved (no table matches => every slot the module does not export).
+bool resolve(int h, const char *file, Slot *slots, size_t n, const ExportTable *tables, size_t tablesN) {
   uintptr_t base = 0;
+  const ExportTable *table = nullptr;
   bool triedBase = false, ok = true;
   for (size_t i = 0; i < n; i++) {
     if (sceKernelDlsym(h, slots[i].name, slots[i].slot) == 0 && *slots[i].slot) continue;
     if (!triedBase) {
-      base = moduleBase(h, file, anchor);
       triedBase = true;
-      platform::log("vr: %s by export offsets, base %p", file, (void *)base);
+      for (size_t t = 0; !base && t < tablesN; t++)
+        if ((base = moduleBase(h, file, tables[t].anchor))) table = &tables[t];
+      if (table)
+        platform::log("vr: %s by export offsets, table %s, base %p", file, table->fw, (void *)base);
+      else
+        platform::log("vr: %s: firmware matches none of the %u offset tables", file, (unsigned)tablesN);
     }
     *slots[i].slot = nullptr;
-    for (size_t j = 0; base && j < tableN; j++)
-      if (!std::strcmp(table[j].name, slots[i].name)) *slots[i].slot = (void *)(base + table[j].offset);
+    for (unsigned j = 0; table && j < table->n; j++)
+      if (!std::strcmp(table->sigs[j].name, slots[i].name)) *slots[i].slot = (void *)(base + table->sigs[j].offset);
     if (!*slots[i].slot) {
       platform::log("vr: missing %s", slots[i].name);
       ok = false;
@@ -325,13 +292,13 @@ bool init(int user) {
   if (g.failed) return false;
   g.failed = true;
   int h = loadSysmodule(SYSMODULE_HMD2, "libSceHmd2");
-  if (h < 0 || !resolve(h, "libSceHmd2.sprx", kHmd2Slots, COUNT(kHmd2Slots), kHmd2Exports, COUNT(kHmd2Exports), kHmd2Anchor)) {
+  if (h < 0 || !resolve(h, "libSceHmd2.sprx", kHmd2Slots, COUNT(kHmd2Slots), vrx::kHmd2Tables, COUNT(vrx::kHmd2Tables))) {
     setStatus("libSceHmd2 not available");
     return false;
   }
   h = loadSysmodule(SYSMODULE_VRTRACKER2, "libSceVrTracker2");
-  if (h < 0 || !resolve(h, "libSceVrTracker2.sprx", kVrTracker2Slots, COUNT(kVrTracker2Slots), kVrTracker2Exports,
-                        COUNT(kVrTracker2Exports), kVrTracker2Anchor)) {
+  if (h < 0 || !resolve(h, "libSceVrTracker2.sprx", kVrTracker2Slots, COUNT(kVrTracker2Slots), vrx::kVrTracker2Tables,
+                        COUNT(vrx::kVrTracker2Tables))) {
     setStatus("libSceVrTracker2 not available");
     return false;
   }
