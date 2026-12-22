@@ -134,6 +134,7 @@ std::unique_ptr<game::Session> session;
 std::unique_ptr<game::Bot> bot;
 game::ClashDetector clash;
 std::vector<render::Fx> effects;
+std::vector<render::TrailPoint> trails[2];  // where each saber has just been (pushTrails)
 game::SaberPose sabers[2] = {{{-0.25f, 1.0f, -0.35f}, {-0.25f, 1.0f, -1.35f}}, {{0.25f, 1.0f, -0.35f}, {0.25f, 1.0f, -1.35f}}};
 bool autoplay = false, paused = false, quitRequested = false;
 bool demoRun = false;   // title DEMO: a random song and level on the autoplay bot; any button stops it and returns to the title. no score is kept
@@ -147,6 +148,10 @@ std::string optionNote;
 bool userCentred = false;
 int paletteId = 0;
 bool paletteSwap = false;
+int blockModel = 0;  // Options BLOCKS: render::blocksName
+int saberModel = 0;  // Options SABERS: render::sabersName
+int fxLevel = 8;     // Options EFFECTS: 0..10, render::setEffects
+bool hotCuts = true;  // Options CUTS: HOT SLICE (two solid halves, glowing edge) or SIMPLE (small shards, cheaper)
 bool seated = false;       // Options SEATED: the field sits lower and tighter (game::configFor) for a chair or wheelchair
 bool showHints = true;     // Options HINTS: button reminders under the menus and at the start of a song
 bool plainSabers = false;  // Options SABER GLOW off: bare blades, only the bloom lights them
@@ -159,6 +164,11 @@ const char *kHandsNames[3] = {"BOTH", "LEFT ONLY", "RIGHT ONLY"};
 int bgMode = 0;  // off until tried on the headset
 #else
 int bgMode = 1;
+#endif
+#ifdef PLATFORM_PS5
+bool stageFx = false;  // Options STAGE: catwalk, reflections, lasers. off until its frame time is measured on the headset
+#else
+bool stageFx = true;
 #endif
 const char *kBgNames[3] = {"OFF", "FLAT", "3D"};
 std::map<std::string, int> seeds;  // the pattern a song is played with, by song id; 1 unless re-rolled
@@ -199,8 +209,8 @@ std::string scoreKey(const std::string &id) {
 // reads settings.txt (palette, swap hands, background mode, play area, hands) and seeds.txt; applies the palette. missing files = defaults.
 void loadSettings() {
   if (FILE *f = std::fopen(STORAGE "settings.txt", "r")) {
-    int p = 0, sw = 0, bg = bgMode, area = playArea, hands = playHands, plain = 0, hints = 1, seat = 0;
-    const int got = std::fscanf(f, "%d %d %d %d %d %d %d %d", &p, &sw, &bg, &area, &hands, &plain, &hints, &seat);
+    int p = 0, sw = 0, bg = bgMode, area = playArea, hands = playHands, plain = 0, hints = 1, seat = 0, stage = stageFx ? 1 : 0, model = 0, saber = 0, hot = 1, fx = fxLevel;
+    const int got = std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %d", &p, &sw, &bg, &area, &hands, &plain, &hints, &seat, &stage, &model, &saber, &hot, &fx);
     if (got >= 2 && p >= 0 && p < render::paletteCount()) paletteId = p, paletteSwap = sw != 0;
     if (got >= 3 && bg >= 0 && bg < 3) bgMode = bg;
     if (got >= 4 && area >= 0 && area < 3) playArea = area;
@@ -208,6 +218,11 @@ void loadSettings() {
     if (got >= 6) plainSabers = plain != 0;
     if (got >= 7) showHints = hints != 0;
     if (got >= 8) seated = seat != 0;
+    if (got >= 9) stageFx = stage != 0;
+    if (got >= 10 && model >= 0 && model < render::blocksCount()) blockModel = model;
+    if (got >= 11 && saber >= 0 && saber < render::sabersCount()) saberModel = saber;
+    if (got >= 12) hotCuts = hot != 0;
+    if (got >= 13 && fx >= 0 && fx <= 10) fxLevel = fx;
     std::fclose(f);
   }
   if (FILE *f = std::fopen(STORAGE "seeds.txt", "r")) {
@@ -217,13 +232,19 @@ void loadSettings() {
     std::fclose(f);
   }
   render::setPalette(paletteId, paletteSwap);
+  render::setBlocks(blockModel);
+  render::setSabers(saberModel);
+  render::setEffects(fxLevel);
 }
 
 // writes settings.txt and applies the palette to the renderer. call after any option change.
 void saveSettings() {
   render::setPalette(paletteId, paletteSwap);
+  render::setBlocks(blockModel);
+  render::setSabers(saberModel);
+  render::setEffects(fxLevel);
   if (FILE *f = std::fopen(STORAGE "settings.txt", "w")) {
-    std::fprintf(f, "%d %d %d %d %d %d %d %d\n", paletteId, paletteSwap ? 1 : 0, bgMode, playArea, playHands, plainSabers ? 1 : 0, showHints ? 1 : 0, seated ? 1 : 0);
+    std::fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %d\n", paletteId, paletteSwap ? 1 : 0, bgMode, playArea, playHands, plainSabers ? 1 : 0, showHints ? 1 : 0, seated ? 1 : 0, stageFx ? 1 : 0, blockModel, saberModel, hotCuts ? 1 : 0, fxLevel);
     std::fclose(f);
   }
 }
@@ -267,6 +288,47 @@ double headUntil = 0;
 void headBuzz(float strength, double seconds) {
   headLevel = std::max(headLevel * (platform::seconds() < headUntil ? 1.0f : 0.0f), strength);
   headUntil = platform::seconds() + seconds;
+}
+
+// records where the sabers are at song time `now`, for their trails; call once per frame in play. time going back (a restart) clears them.
+void pushTrails(double now) {
+  for (int c = 0; c < 2; c++) {
+    auto &tr = trails[c];
+    if (!tr.empty() && now < tr.back().t) tr.clear();
+    if (!tr.empty() && now == tr.back().t) continue;  // the audio clock moves in steps: two frames can share a time
+    tr.push_back({now, sabers[c].base, sabers[c].tip});
+    size_t old = 0;
+    while (old < tr.size() && now - tr[old].t > render::kTrailLife + 0.05) old++;
+    tr.erase(tr.begin(), tr.begin() + old);
+  }
+}
+
+// which way saber c's tip is going, over its last ~30 ms (zero when unknown).
+game::Vec3 swingDir(int c) {
+  const auto &tr = trails[c];
+  if (tr.size() < 2) return {};
+  size_t i = tr.size() - 2;
+  while (i > 0 && tr.back().t - tr[i].t < 0.03) i--;
+  const game::Vec3 &a = tr[i].tip, &b = tr.back().tip;
+  return {b.x - a.x, b.y - a.y, b.z - a.z};
+}
+
+// the effect for a cut (Hit or BadCut): the plane through the blade and its swing is where the block comes apart.
+render::Fx cutFx(const game::Event &e, double now) {
+  const bool good = e.kind == game::Event::Hit;
+  render::Fx f{e.pos, good ? e.color : 2, now, swingDir(e.color)};
+  const mapper::Note &note = session->notes()[e.note];
+  f.mark = note.dir, f.noteTime = note.time;
+  const game::SaberPose &p = sabers[e.color];
+  const game::Vec3 b = {p.tip.x - p.base.x, p.tip.y - p.base.y, p.tip.z - p.base.z}, &d = f.dir;
+  game::Vec3 n = {d.y * b.z - d.z * b.y, d.z * b.x - d.x * b.z, d.x * b.y - d.y * b.x};
+  float l = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+  if (l < 1e-4f) n = {1, 0, 0}, l = 1;  // a still or stabbing blade (Easy counts a touch): straight down the middle
+  f.normal = {n.x / l, n.y / l, n.z / l};
+  // where the blade went through, but never so near a side that one half is a sliver
+  const float off = (p.base.x - e.pos.x) * f.normal.x + (p.base.y - e.pos.y) * f.normal.y + (p.base.z - e.pos.z) * f.normal.z, most = 0.2f * session->config().noteSize;
+  f.offset = std::clamp(off, -most, most);
+  return f;
 }
 
 // (re)start the loaded song at the current `diff`: new Session (touchCuts on Easy) and Bot, clear fx, rewind audio to the lead-in.
@@ -378,8 +440,10 @@ game::SaberPose saberFrom(const vr::Hand &h) {
   quatToScene(h.quat, q);
   float d[3];
   rotate(q, kAxes[bladeAxis], d);
-  const float len = bladeLength();
-  return {{pos[0], pos[1], pos[2]}, {pos[0] + d[0] * len, pos[1] + d[1] * len, pos[2] + d[2] * len}};
+  const float len = bladeLength(), top[3] = {0, bladeAxis == 2 || bladeAxis == 3 ? 0.0f : 1.0f, bladeAxis == 2 || bladeAxis == 3 ? 1.0f : 0.0f};
+  float u[3];  // any controller axis across the blade: the drawn hilt turns with the wrist
+  rotate(q, top, u);
+  return {{pos[0], pos[1], pos[2]}, {pos[0] + d[0] * len, pos[1] + d[1] * len, pos[2] + d[2] * len}, {u[0], u[1], u[2]}};
 }
 
 
@@ -451,13 +515,20 @@ void buildOptions() {
   panel.preview = true;
   panel.add("OPTIONS", 0.03f, 0);
   panel.add(" ", 0.012f);
-  const std::string rows[10] = {std::string("COLOURS   < ") + render::paletteName(paletteId) + " >", std::string("BACKGROUND   < ") + kBgNames[bgMode] + " >",
+  const std::string rows[15] = {std::string("COLOURS   < ") + render::paletteName(paletteId) + " >", std::string("BACKGROUND   < ") + kBgNames[bgMode] + " >",
                                std::string("SWAP HANDS   ") + (paletteSwap ? "ON" : "OFF"), std::string("PLAY AREA   < ") + kAreaNames[playArea] + " >",
-                               std::string("HANDS   < ") + kHandsNames[playHands] + " >", std::string("SEATED   ") + (seated ? "ON" : "OFF"), std::string("SABER GLOW   ") + (plainSabers ? "OFF" : "ON"), std::string("HINTS   ") + (showHints ? "ON" : "OFF"), "RESCAN MUSIC", "BACK"};
-  for (int i = 0; i < 10; i++) panel.add(std::string(i == optionSel ? "> " : "  ") + rows[i], 0.02f, i == optionSel ? 2 : 1);
+                               std::string("HANDS   < ") + kHandsNames[playHands] + " >", std::string("SEATED   ") + (seated ? "ON" : "OFF"), std::string("SABER GLOW   ") + (plainSabers ? "OFF" : "ON"), std::string("HINTS   ") + (showHints ? "ON" : "OFF"), std::string("STAGE   ") + (stageFx ? "ON" : "OFF"), std::string("BLOCKS   < ") + render::blocksName(blockModel) + " >", std::string("SABERS   < ") + render::sabersName(saberModel) + " >", std::string("CUTS   < ") + (hotCuts ? "HOT SLICE" : "SIMPLE") + " >",
+                               "EFFECTS   < " + std::string(fxLevel, '#') + std::string(10 - fxLevel, '-') + " " + std::to_string(fxLevel) + " >", "RESCAN MUSIC", "BACK"};
+  for (int i = 0; i < 15; i++) panel.add(std::string(i == optionSel ? "> " : "  ") + rows[i], 0.0138f, i == optionSel ? 2 : 1);
   panel.add(" ", 0.012f);
   if (optionNote.empty() && optionSel == 5) panel.add("FOR A CHAIR OR WHEELCHAIR: THE BLOCKS COME LOWER, NO HIGH REACH", 0.008f, 3);
   else if (optionNote.empty() && optionSel == 6) panel.add("OFF: BARE BLADES WITH NO LIGHT AROUND THEM, ONLY THE BLOOM", 0.008f, 3);
+  else if (optionNote.empty() && optionSel == 8) panel.add("A CATWALK THAT MIRRORS THE BLOCKS, AND LASERS ON THE BEAT", 0.008f, 3);
+  else if (optionNote.empty() && optionSel == 12 && (!bgMode || !stageFx)) panel.add(!bgMode ? "TURN BACKGROUND ON TOO, FOR THE RINGS AND FRACTALS" : "TURN STAGE ON TOO, FOR THE LASERS", 0.008f, 4);
+  else if (optionNote.empty() && optionSel == 12) panel.add("0: NO FRACTALS OR LASERS.  8: STANDARD.  10: FULL LIGHT SHOW", 0.008f, 3);
+  else if (optionNote.empty() && optionSel == 11) panel.add("HOT SLICE: TWO GLOWING HALVES. SIMPLE IF THE PICTURE STUTTERS", 0.008f, 3);
+  else if (optionNote.empty() && optionSel == 10) panel.add("THE LOOK OF THE SABERS ONLY: THEY ALL REACH EQUALLY FAR", 0.008f, 3);
+  else if (optionNote.empty() && optionSel == 9) panel.add("THE SHAPE OF THE BLOCKS. MIXED CHANGES IT WITH THE PARTS OF THE SONG", 0.008f, 3);
   else if (optionNote.empty() && optionSel == 4) panel.add("ONE HAND ONLY: EVERY BLOCK IS FOR THAT HAND AND THE PATTERNS ARE SPACED FOR IT", 0.008f, 3);
   else if (optionNote.empty() && optionSel == 3) panel.add("A SMALLER FIELD BRINGS THE BLOCKS CLOSER AND IS EASIER: CHILDREN, SEATED PLAY", 0.008f, 3);
   else if (optionNote.empty()) panel.add("LEFT HAND BLOCK ON THE LEFT, RIGHT HAND ON THE RIGHT", 0.009f, 3);
@@ -685,6 +756,7 @@ render::Scene sceneAt(double now) {
   s.now = now, s.diff = diff, s.plainSabers = plainSabers, s.sabers = sabers, s.effects = &effects, s.clock = platform::seconds();
   if (inSong && songLoaded) s.song = &song, s.downbeatPhase = song.downbeatPhase;
   if (screen == Screen::Playing) s.session = session.get();
+  s.trails = trails, s.stage = stageFx, s.hotCuts = hotCuts;
   s.panel = havePanel ? &panel : nullptr;
   return s;
 }
@@ -902,9 +974,10 @@ int main(int argc, char **argv) {
     for (double t = -kLeadIn; t < end; t += 1.0 / 60) {
       for (; sim <= t; sim += 1.0 / 120) {
         for (int c = 0; c < 2; c++) sabers[c] = bot->pose(c, sim);
+        pushTrails(sim);
         session->update(sim, sabers);
         for (const game::Event &e : session->takeEvents())
-          if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, sim});
+          if (e.kind == game::Event::Hit || e.kind == game::Event::BadCut) effects.push_back(cutFx(e, sim));
       }
       refreshPanel();
       drawFlat(t);
@@ -927,14 +1000,20 @@ int main(int argc, char **argv) {
       const double stop = toEnd ? track.frames() / (double)audio::kRate + 1.5 : shotAt;
       for (double t = std::max(-kLeadIn, toEnd ? -kLeadIn : shotAt - 8); t <= stop; t += 1.0 / 90) {
         for (int c = 0; c < 2; c++) sabers[c] = bot->pose(c, t);
+        pushTrails(t);
         session->update(t, sabers);
         for (const game::Event &e : session->takeEvents())
-          if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, t});
+          if (e.kind == game::Event::Hit || e.kind == game::Event::BadCut) effects.push_back(cutFx(e, t));
       }
       if (toEnd) finishRun(), at = stop;
       else report(shotAt);
     }
     refreshPanel();
+    vr::Frame f;
+    if (vrOn && vr::begin(f)) {  // --vr --shot: both eyes as the headset gets them (no bloom), side by side
+      drawEyes(f, at);
+      return writePpm(shotPath, vr_eyes::eye() * 2, vr_eyes::eye()) ? 0 : 1;
+    }
     drawFlat(at);
     return writePpm(shotPath, platform::width(), platform::height()) ? 0 : 1;
   }
@@ -1010,7 +1089,7 @@ int main(int argc, char **argv) {
         if (nav.back || (nav.select && helpPage == kHelpPages - 1 && !nav.right)) screen = Screen::Title;
         break;
       case Screen::Options: {
-        step(optionSel, 10, nav);
+        step(optionSel, 15, nav);
         const int dir = (nav.right ? 1 : 0) - (nav.left ? 1 : 0);
         if (optionSel == 0 && (dir || nav.select)) {
           paletteId = (paletteId + (dir ? dir : 1) + render::paletteCount()) % render::paletteCount();
@@ -1037,7 +1116,22 @@ int main(int argc, char **argv) {
         } else if (optionSel == 7 && (dir || nav.select)) {
           showHints = !showHints;
           saveSettings();
-        } else if (optionSel == 8 && nav.select) {
+        } else if (optionSel == 8 && (dir || nav.select)) {
+          stageFx = !stageFx;
+          saveSettings();
+        } else if (optionSel == 9 && (dir || nav.select)) {
+          blockModel = (blockModel + (dir ? dir : 1) + render::blocksCount()) % render::blocksCount();
+          saveSettings();
+        } else if (optionSel == 10 && (dir || nav.select)) {
+          saberModel = (saberModel + (dir ? dir : 1) + render::sabersCount()) % render::sabersCount();
+          saveSettings();
+        } else if (optionSel == 11 && (dir || nav.select)) {
+          hotCuts = !hotCuts;
+          saveSettings();
+        } else if (optionSel == 12 && (dir || nav.select)) {
+          fxLevel = dir ? std::clamp(fxLevel + dir, 0, 10) : (fxLevel + 1) % 11;  // the stick stops at the ends, the trigger goes round
+          saveSettings();
+        } else if (optionSel == 13 && nav.select) {
           const std::string keep = songs.empty() ? "" : songs[songSel].id;
           songs = library::scan(dirs);
           songSel = 0;
@@ -1046,7 +1140,7 @@ int main(int argc, char **argv) {
           artFor.clear();
           optionNote = songs.empty() ? "NO SONGS FOUND" : "FOUND " + std::to_string(songs.size()) + " SONGS";
           platform::log("game: rescan, %zu songs", songs.size());
-        } else if (optionSel == 9 && nav.select) {
+        } else if (optionSel == 14 && nav.select) {
           screen = Screen::Title;
         }
         if (nav.back) screen = Screen::Title;
@@ -1094,15 +1188,16 @@ int main(int argc, char **argv) {
           platform::log("game: blade along controller %s", kAxisNames[bladeAxis]);
         }
         if (now != lastNow) {
+          pushTrails(now);
           session->update(now, sabers);
           for (const game::Event &e : session->takeEvents()) {
-            if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, now}), click(now, e.color), buzz(e.color, 0.6f);
-            else if (e.kind == game::Event::BadCut) effects.push_back({e.pos, 2, now}), buzz(e.color, 0.3f), autoplay ? void() : headBuzz(0.15f, 0.06);
+            if (e.kind == game::Event::Hit) effects.push_back(cutFx(e, now)), click(now, e.color), buzz(e.color, 0.6f);
+            else if (e.kind == game::Event::BadCut) effects.push_back(cutFx(e, now)), buzz(e.color, 0.3f), autoplay ? void() : headBuzz(0.15f, 0.06);
             if (e.kind == game::Event::Miss || e.kind == game::Event::BadCut) logWhy(e);
           }
           game::Vec3 meet;
           if (const float hard = clash.update(now, sabers, meet)) {
-            effects.push_back({meet, 2, now}), click(now, 2);
+            effects.push_back({meet, 2, now, {}}), click(now, 2);
             buzz(0, hard), buzz(1, hard);
             headBuzz(0.25f + 0.45f * hard, 0.12);
           }

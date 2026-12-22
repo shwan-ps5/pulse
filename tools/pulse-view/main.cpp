@@ -196,7 +196,7 @@ int main(int argc, char **argv) {
       for (int c = 0; c < 2; c++) sabers[c] = bot->pose(c, t);
       session->update(t, sabers);
       for (const game::Event &e : session->takeEvents())
-        if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, t});
+        if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, t, {}});
     }
     drawFrame(shotAt, w, h);
     std::vector<unsigned char> px((size_t)w * h * 3);
@@ -254,8 +254,8 @@ int main(int argc, char **argv) {
       if (playing && now != lastNow) {
         session->update(now, sabers);
         for (const game::Event &e : session->takeEvents()) {
-          if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, now});
-          else if (e.kind == game::Event::BadCut) effects.push_back({e.pos, 2, now});
+          if (e.kind == game::Event::Hit) effects.push_back({e.pos, e.color, now, {}});
+          else if (e.kind == game::Event::BadCut) effects.push_back({e.pos, 2, now, {}});
         }
         if (effects.size() > 200) effects.erase(effects.begin(), effects.begin() + 100);
       }

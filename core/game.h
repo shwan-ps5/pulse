@@ -13,9 +13,11 @@ struct Vec3 {
   float x = 0, y = 0, z = 0;
 };
 
-// A saber as the controller sets it: hilt and tip.
+// A saber as the controller sets it: hilt and tip. up = which way the controller's top faces, only so a drawn hilt turns with the wrist
+// (0 = unknown); the rules never read it.
 struct SaberPose {
   Vec3 base, tip;
+  Vec3 up{};
 };
 
 struct Config {

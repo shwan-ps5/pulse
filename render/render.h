@@ -16,7 +16,21 @@ struct Fx {
   game::Vec3 pos;
   int color;  // 0 red, 1 blue, 2 grey (a bad cut)
   double t;
+  game::Vec3 dir;  // the way the blade was going (any length; 0 = unknown): a good cut throws its slash and sparks along it
+  // How the block was sliced, for Scene::hotCuts. normal: unit normal of the plane the blade swept, 0 = no slice (a clash), shards instead.
+  // offset: that plane's distance from pos along it, m. mark: the note's cut code. noteTime: the note's time (picks its model).
+  game::Vec3 normal{};
+  float offset = 0;
+  int mark = 8;
+  double noteTime = 0;
 };
+
+// Where a saber was at song time t. A trail is these in time order, the newest last; older than kTrailLife is not drawn.
+struct TrailPoint {
+  double t;
+  game::Vec3 base, tip;
+};
+constexpr double kTrailLife = 0.18;  // s
 
 // Lines of text floating in front of the player: titles, menus, scores. Style picks the colour.
 struct Row {
@@ -27,7 +41,7 @@ struct Row {
 };
 struct Panel {
   std::vector<Row> rows;
-  bool preview = false;  // two sample blocks beside the panel, in the current colours
+  bool preview = false;  // two sample blocks and sabers beside the panel, in the current colours and models
   void add(const std::string &t, float size = 0.016f, int style = 1) { rows.push_back({t, size, style, false}); }
   void addArt(float side) { rows.push_back({" ", side / 12, 1, true}); }
 };
@@ -42,6 +56,9 @@ struct Scene {
   const game::Session *session = nullptr;
   const game::SaberPose *sabers = nullptr;  // [2]
   const std::vector<Fx> *effects = nullptr;
+  const std::vector<TrailPoint> *trails = nullptr;  // [2], or null for none. not drawn with plainSabers
+  bool hotCuts = false;  // cut blocks fall in two halves with a glowing edge, instead of a few small shards
+  bool stage = false;  // the catwalk with its reflections, and the lasers: in a song only, never behind a panel
   const Panel *panel = nullptr;
   double clock = 0;  // wall-clock seconds, to animate the background when no song is playing
   int bg = 0;        // the background: 0 none, 1 light, 2 full
@@ -61,6 +78,16 @@ bool postBegin(int w, int h);
 void postEnd();
 // The colours of the blocks and sabers: a preset by index, and whether the hands swap them.
 void setPalette(int id, bool swap);
+// How much of a light show: 0 no rings, fractal or lasers, 8 the standard look, 10 everything and more. The blocks and sabers stay as they are.
+void setEffects(int level);
+// The shape of the blocks: a model by index, the last one (MIXED) a different model for each part of the song.
+void setBlocks(int model);
+int blocksCount();
+const char *blocksName(int model);
+// The look of the sabers, by index. Only the look: every model reaches to the same tip.
+void setSabers(int model);
+int sabersCount();
+const char *sabersName(int model);
 // The cover picture shown in a panel's art row: 256 x 256 RGB, or null for none.
 void setArt(const uint8_t *rgb);
 // A short message locked to the head, a metre ahead of the eyes at position p, orientation q (scene space).
