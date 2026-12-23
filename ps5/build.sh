@@ -9,7 +9,7 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/.." && pwd)
 boilerplate=${BOILERPLATE:-$HOME/dev/ps5-native-app-boilerplate}
-gl_sdk=${PS5_OPENGL_SDK:-$HOME/dev/ps5-opengl-sdk/ps5-opengl-sdk-1.0.1/sdk}
+gl_sdk=${PS5_OPENGL_SDK:-$HOME/dev/ps5-opengl-sdk/ps5-opengl-sdk-1.0.4/sdk}  # 1.0.1 no longer links: _ZTH23_mesa_glapi_tls_Context
 gl_src=${PS5_OPENGL_SRC:-$HOME/dev/ps5-opengl}
 stage=$root/build/ps5
 
