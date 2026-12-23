@@ -9,7 +9,7 @@ pre/post/inv = precondition/postcondition/invariant. U: units. CS: coordinate sp
 `->` returns. `ref:` related code. `W:` why. `kX` constants. `=>` implies. `~` approx.
 
 ## commands
-- desktop game: `make play` (or `./build/game [--songs DIR] [--diff easy|medium|hard|extreme] [--bot] [--screen title|select|options|help|help2|results] [--shot SECONDS out.ppm] [song.mp3 map.pulse]`)
+- desktop game: `make play` (or `./build/game [--songs DIR] [--diff easy|medium|hard|extreme] [--bot] [--screen title|select|options|visuals|help|help2|results] [--shot SECONDS out.ppm] [song.mp3 map.pulse]`)
 - tests: `make test` = tests/game_test.cpp (rules, ranks, mapper) + tests/support_test.cpp (tempo, ID3/title tidying, scores file, mp3 decode, library scan/index/cache). must pass before any push. add a CHECK when you change a rule.
 - map tool: `make build/pulse-map && ./build/pulse-map song.mp3 -o dir`; viewer: `make view`.
 - console dev build: `bash ps5/build.sh` -> `build/ps5/dist/PPSA99993` (+ live log to the PC via tools/logsrv.py, UDP 9023).
@@ -61,6 +61,7 @@ start + 60 ms stop; the call's rc is logged once ("vr: haptic side N strength S 
 The decisions are unit-tested (game_test #13 human bot, #14 clash); the motor is not.
 
 ## stage and blade effects (render.cpp)
+All of these are on the Options > VISUALS page (enum Opt, kVisualsPage in main.cpp); play settings are on Options itself (kOptionsPage).
 Options STAGE (`stageFx`, default ON desktop, OFF console until its frame time is measured on the headset): catwalk + reflections (drawStage) and
 beat lasers (drawLasers), in a song only, never behind a panel. Reflection = actors redrawn with vp*scale(1,-1,1), clipped per fragment to the deck
 (no stencil in the eye framebuffer), so it doubles note/saber draws per eye. Lasers draw before notes => never cover a block.

@@ -125,7 +125,7 @@ void click(double now, int colour) {
 
 // ---- state ----
 // which screen is active; drives refreshPanel() and the input switch in main().
-enum class Screen { Title, Select, Options, Help, Playing, Results };
+enum class Screen { Title, Select, Options, Visuals, Help, Playing, Results };
 Screen screen = Screen::Title;
 mapper::Song song;
 bool songLoaded = false;
@@ -143,7 +143,7 @@ std::string titleNote;
 int demoDiffBefore = 1; // the level the song list had selected, restored when the demo ends
 std::vector<library::Entry> songs;
 std::string songId, songTitle, statusLine;
-int titleSel = 0, songSel = 0, pauseSel = 0, resultSel = 0, optionSel = 0, helpPage = 0;
+int titleSel = 0, songSel = 0, pauseSel = 0, resultSel = 0, optionSel = 0, visualSel = 0, helpPage = 0;
 std::string optionNote;
 bool userCentred = false;
 int paletteId = 0;
@@ -499,7 +499,7 @@ void buildHelp() {
     line("BACK: CIRCLE OR SQUARE. EITHER CONTROLLER WORKS ALONE");
     line("SABER LENGTH: EASY 1.3 M, MEDIUM 1.2, HARD 1.1, EXTREME 1.0");
     line("TRIANGLE ON SONG SELECT PICKS A NEW PATTERN");
-    line("OPTIONS: COLOUR-BLIND PALETTES, BACKGROUND, RESCAN,");
+    line("OPTIONS, VISUALS: COLOUR-BLIND SETS, LOOKS, EFFECTS");
     line("PLAY AREA: A SMALLER, EASIER FIELD (WIDTH IN METRES)");
     line("HANDS: LEFT OR RIGHT ONLY. SEATED: A LOWER FIELD");
     line("THE PS5 STILL NEEDS BOTH CONTROLLERS ON: PUT");
@@ -509,29 +509,72 @@ void buildHelp() {
   panel.add(std::string("LEFT RIGHT PAGE ") + std::to_string(helpPage + 1) + "/" + std::to_string(kHelpPages) + "     BACK TO RETURN", 0.009f, 3);
 }
 
-// colours, background, swap hands, play area, hands (one-handed play), rescan music, back. optionNote shows the rescan result.
-void buildOptions() {
+// the settings, by name. two pages: how it plays (Options) and how it looks (Visuals). a page is a list of these, in the order shown.
+// new setting: a name here, a place in a page, its text and help below, its action in main()'s Options case, settings.txt.
+enum class Opt { Visuals, SwapHands, PlayArea, Hands, Seated, Hints, Rescan, Colours, Blocks, Sabers, SaberGlow, Cuts, Background, Stage, Effects, Back };
+const std::vector<Opt> kOptionsPage = {Opt::Visuals, Opt::PlayArea, Opt::Hands, Opt::SwapHands, Opt::Seated, Opt::Hints, Opt::Rescan, Opt::Back};
+const std::vector<Opt> kVisualsPage = {Opt::Blocks, Opt::Sabers, Opt::SaberGlow, Opt::Cuts, Opt::Colours, Opt::Background, Opt::Stage, Opt::Effects, Opt::Back};
+
+// a setting's row: name and present value.
+std::string optionText(Opt o) {
+  auto choice = [](const char *name, const std::string &value) { return std::string(name) + "   < " + value + " >"; };
+  auto onOff = [](const char *name, bool on) { return std::string(name) + (on ? "   ON" : "   OFF"); };
+  switch (o) {
+    case Opt::Visuals: return "VISUALS";
+    case Opt::SwapHands: return onOff("SWAP HANDS", paletteSwap);
+    case Opt::PlayArea: return choice("PLAY AREA", kAreaNames[playArea]);
+    case Opt::Hands: return choice("HANDS", kHandsNames[playHands]);
+    case Opt::Seated: return onOff("SEATED", seated);
+    case Opt::Hints: return onOff("HINTS", showHints);
+    case Opt::Rescan: return "RESCAN MUSIC";
+    case Opt::Colours: return choice("COLOURS", render::paletteName(paletteId));
+    case Opt::Blocks: return choice("BLOCKS", render::blocksName(blockModel));
+    case Opt::Sabers: return choice("SABERS", render::sabersName(saberModel));
+    case Opt::SaberGlow: return onOff("SABER GLOW", !plainSabers);
+    case Opt::Cuts: return choice("CUTS", hotCuts ? "HOT SLICE" : "SIMPLE");
+    case Opt::Background: return choice("BACKGROUND", kBgNames[bgMode]);
+    case Opt::Stage: return onOff("STAGE", stageFx);
+    case Opt::Effects: return choice("EFFECTS", std::string(fxLevel, '#') + std::string(10 - fxLevel, '-') + " " + std::to_string(fxLevel));
+    case Opt::Back: return "BACK";
+  }
+  return "";
+}
+
+// the line of help under the page for the selected row.
+const char *optionHelp(Opt o) {
+  switch (o) {
+    case Opt::Visuals: return "BLOCKS, SABERS, COLOURS, BACKGROUND AND THE LIGHT SHOW";
+    case Opt::SwapHands: return "LEFT HAND BLOCK ON THE LEFT, RIGHT HAND ON THE RIGHT";
+    case Opt::PlayArea: return "A SMALLER FIELD BRINGS THE BLOCKS CLOSER AND IS EASIER: CHILDREN, SEATED PLAY";
+    case Opt::Hands: return "ONE HAND ONLY: EVERY BLOCK IS FOR THAT HAND AND THE PATTERNS ARE SPACED FOR IT";
+    case Opt::Seated: return "FOR A CHAIR OR WHEELCHAIR: THE BLOCKS COME LOWER, NO HIGH REACH";
+    case Opt::Hints: return "BUTTON REMINDERS UNDER THE MENUS AND AS A SONG STARTS";
+    case Opt::Rescan: return "LOOK FOR NEW SONGS";
+    case Opt::Colours: return "COLOUR-BLIND AND HIGH CONTRAST SETS";
+    case Opt::Blocks: return "THE SHAPE OF THE BLOCKS. MIXED CHANGES IT WITH THE PARTS OF THE SONG";
+    case Opt::Sabers: return "THE LOOK OF THE SABERS ONLY: THEY ALL REACH EQUALLY FAR";
+    case Opt::SaberGlow: return "OFF: BARE BLADES WITH NO LIGHT AROUND THEM AND NO TRAILS";
+    case Opt::Cuts: return "HOT SLICE: TWO GLOWING HALVES. SIMPLE IF THE PICTURE STUTTERS";
+    case Opt::Background: return "RINGS AND FRACTALS THAT FOLLOW THE MUSIC";
+    case Opt::Stage: return "A CATWALK THAT MIRRORS THE BLOCKS, AND LASERS ON THE BEAT";
+    case Opt::Effects:
+      if (!bgMode) return "TURN BACKGROUND ON TOO, FOR THE RINGS AND FRACTALS";
+      if (!stageFx) return "TURN STAGE ON TOO, FOR THE LASERS";
+      return "0: NO FRACTALS OR LASERS.  8: STANDARD.  10: FULL LIGHT SHOW";
+    case Opt::Back: return " ";
+  }
+  return " ";
+}
+
+// either settings page, with sample blocks and sabers beside it. optionNote (the rescan result) takes the place of the help until the cursor moves.
+void buildOptions(const char *title, const std::vector<Opt> &page, int sel) {
   panel.rows.clear();
   panel.preview = true;
-  panel.add("OPTIONS", 0.03f, 0);
+  panel.add(title, 0.03f, 0);
   panel.add(" ", 0.012f);
-  const std::string rows[15] = {std::string("COLOURS   < ") + render::paletteName(paletteId) + " >", std::string("BACKGROUND   < ") + kBgNames[bgMode] + " >",
-                               std::string("SWAP HANDS   ") + (paletteSwap ? "ON" : "OFF"), std::string("PLAY AREA   < ") + kAreaNames[playArea] + " >",
-                               std::string("HANDS   < ") + kHandsNames[playHands] + " >", std::string("SEATED   ") + (seated ? "ON" : "OFF"), std::string("SABER GLOW   ") + (plainSabers ? "OFF" : "ON"), std::string("HINTS   ") + (showHints ? "ON" : "OFF"), std::string("STAGE   ") + (stageFx ? "ON" : "OFF"), std::string("BLOCKS   < ") + render::blocksName(blockModel) + " >", std::string("SABERS   < ") + render::sabersName(saberModel) + " >", std::string("CUTS   < ") + (hotCuts ? "HOT SLICE" : "SIMPLE") + " >",
-                               "EFFECTS   < " + std::string(fxLevel, '#') + std::string(10 - fxLevel, '-') + " " + std::to_string(fxLevel) + " >", "RESCAN MUSIC", "BACK"};
-  for (int i = 0; i < 15; i++) panel.add(std::string(i == optionSel ? "> " : "  ") + rows[i], 0.0138f, i == optionSel ? 2 : 1);
+  for (int i = 0; i < (int)page.size(); i++) panel.add((i == sel ? "> " : "  ") + optionText(page[i]), 0.019f, i == sel ? 2 : 1);
   panel.add(" ", 0.012f);
-  if (optionNote.empty() && optionSel == 5) panel.add("FOR A CHAIR OR WHEELCHAIR: THE BLOCKS COME LOWER, NO HIGH REACH", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 6) panel.add("OFF: BARE BLADES WITH NO LIGHT AROUND THEM, ONLY THE BLOOM", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 8) panel.add("A CATWALK THAT MIRRORS THE BLOCKS, AND LASERS ON THE BEAT", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 12 && (!bgMode || !stageFx)) panel.add(!bgMode ? "TURN BACKGROUND ON TOO, FOR THE RINGS AND FRACTALS" : "TURN STAGE ON TOO, FOR THE LASERS", 0.008f, 4);
-  else if (optionNote.empty() && optionSel == 12) panel.add("0: NO FRACTALS OR LASERS.  8: STANDARD.  10: FULL LIGHT SHOW", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 11) panel.add("HOT SLICE: TWO GLOWING HALVES. SIMPLE IF THE PICTURE STUTTERS", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 10) panel.add("THE LOOK OF THE SABERS ONLY: THEY ALL REACH EQUALLY FAR", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 9) panel.add("THE SHAPE OF THE BLOCKS. MIXED CHANGES IT WITH THE PARTS OF THE SONG", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 4) panel.add("ONE HAND ONLY: EVERY BLOCK IS FOR THAT HAND AND THE PATTERNS ARE SPACED FOR IT", 0.008f, 3);
-  else if (optionNote.empty() && optionSel == 3) panel.add("A SMALLER FIELD BRINGS THE BLOCKS CLOSER AND IS EASIER: CHILDREN, SEATED PLAY", 0.008f, 3);
-  else if (optionNote.empty()) panel.add("LEFT HAND BLOCK ON THE LEFT, RIGHT HAND ON THE RIGHT", 0.009f, 3);
+  if (optionNote.empty()) panel.add(optionHelp(page[sel]), 0.0085f, 3);
   else panel.add(optionNote, 0.012f, 4);
 }
 
@@ -739,7 +782,8 @@ void refreshPanel() {
   switch (screen) {
     case Screen::Title: buildTitle(); break;
     case Screen::Select: buildSelect(); break;
-    case Screen::Options: buildOptions(); break;
+    case Screen::Options: buildOptions("OPTIONS", kOptionsPage, optionSel); break;
+    case Screen::Visuals: buildOptions("VISUALS", kVisualsPage, visualSel); break;
     case Screen::Help: buildHelp(); break;
     case Screen::Results: buildResults(); break;
     case Screen::Playing:
@@ -949,6 +993,8 @@ int main(int argc, char **argv) {
     screen = Screen::Help, helpPage = screenName[4] == '2' ? 1 : 0;
   } else if (screenName && !std::strcmp(screenName, "options")) {
     screen = Screen::Options;
+  } else if (screenName && !std::strcmp(screenName, "visuals")) {
+    screen = Screen::Visuals;
   } else if (screenName && !std::strcmp(screenName, "results")) {
     if (songs.empty() || !loadSongEntry(songs[0])) return 1;
     screen = Screen::Playing;
@@ -1088,62 +1134,50 @@ int main(int argc, char **argv) {
         if (nav.right || nav.select) helpPage = std::min(kHelpPages - 1, helpPage + 1);
         if (nav.back || (nav.select && helpPage == kHelpPages - 1 && !nav.right)) screen = Screen::Title;
         break;
-      case Screen::Options: {
-        step(optionSel, 15, nav);
-        const int dir = (nav.right ? 1 : 0) - (nav.left ? 1 : 0);
-        if (optionSel == 0 && (dir || nav.select)) {
-          paletteId = (paletteId + (dir ? dir : 1) + render::paletteCount()) % render::paletteCount();
+      case Screen::Options:
+      case Screen::Visuals: {
+        const bool visuals = screen == Screen::Visuals;
+        const std::vector<Opt> &page = visuals ? kVisualsPage : kOptionsPage;
+        int &sel = visuals ? visualSel : optionSel;
+        const int was = sel, dir = (nav.right ? 1 : 0) - (nav.left ? 1 : 0), by = dir ? dir : 1;
+        step(sel, (int)page.size(), nav);
+        if (sel != was) optionNote.clear();
+        auto turn = [&](int &value, int count) { value = (value + by + count) % count; };
+        const Screen up = visuals ? Screen::Options : Screen::Title;  // where BACK goes
+        const Opt o = page[sel];
+        if (o == Opt::Visuals || o == Opt::Rescan || o == Opt::Back) {
+          if (nav.select && o == Opt::Visuals) screen = Screen::Visuals, visualSel = 0, optionNote.clear();
+          else if (nav.select && o == Opt::Back) screen = up;
+          else if (nav.select) {
+            const std::string keep = songs.empty() ? "" : songs[songSel].id;
+            songs = library::scan(dirs);
+            songSel = 0;
+            for (size_t i = 0; i < songs.size(); i++)
+              if (songs[i].id == keep) songSel = (int)i;
+            artFor.clear();
+            optionNote = songs.empty() ? "NO SONGS FOUND" : "FOUND " + std::to_string(songs.size()) + " SONGS";
+            platform::log("game: rescan, %zu songs", songs.size());
+          }
+        } else if (dir || nav.select) {
+          switch (o) {
+            case Opt::SwapHands: paletteSwap = !paletteSwap; break;
+            case Opt::PlayArea: turn(playArea, 3); break;
+            case Opt::Hands: turn(playHands, 3), infoKey.clear(); break;
+            case Opt::Seated: seated = !seated; break;
+            case Opt::Hints: showHints = !showHints; break;
+            case Opt::Colours: turn(paletteId, render::paletteCount()); break;
+            case Opt::Blocks: turn(blockModel, render::blocksCount()); break;
+            case Opt::Sabers: turn(saberModel, render::sabersCount()); break;
+            case Opt::SaberGlow: plainSabers = !plainSabers; break;
+            case Opt::Cuts: hotCuts = !hotCuts; break;
+            case Opt::Background: turn(bgMode, 3); break;
+            case Opt::Stage: stageFx = !stageFx; break;
+            case Opt::Effects: fxLevel = dir ? std::clamp(fxLevel + dir, 0, 10) : (fxLevel + 1) % 11; break;  // the stick stops at the ends, the trigger goes round
+            default: break;
+          }
           saveSettings();
-        } else if (optionSel == 1 && (dir || nav.select)) {
-          bgMode = (bgMode + (dir ? dir : 1) + 3) % 3;
-          saveSettings();
-        } else if (optionSel == 2 && (dir || nav.select)) {
-          paletteSwap = !paletteSwap;
-          saveSettings();
-        } else if (optionSel == 3 && (dir || nav.select)) {
-          playArea = (playArea + (dir ? dir : 1) + 3) % 3;
-          saveSettings();
-        } else if (optionSel == 4 && (dir || nav.select)) {
-          playHands = (playHands + (dir ? dir : 1) + 3) % 3;
-          saveSettings();
-          infoKey.clear();
-        } else if (optionSel == 5 && (dir || nav.select)) {
-          seated = !seated;
-          saveSettings();
-        } else if (optionSel == 6 && (dir || nav.select)) {
-          plainSabers = !plainSabers;
-          saveSettings();
-        } else if (optionSel == 7 && (dir || nav.select)) {
-          showHints = !showHints;
-          saveSettings();
-        } else if (optionSel == 8 && (dir || nav.select)) {
-          stageFx = !stageFx;
-          saveSettings();
-        } else if (optionSel == 9 && (dir || nav.select)) {
-          blockModel = (blockModel + (dir ? dir : 1) + render::blocksCount()) % render::blocksCount();
-          saveSettings();
-        } else if (optionSel == 10 && (dir || nav.select)) {
-          saberModel = (saberModel + (dir ? dir : 1) + render::sabersCount()) % render::sabersCount();
-          saveSettings();
-        } else if (optionSel == 11 && (dir || nav.select)) {
-          hotCuts = !hotCuts;
-          saveSettings();
-        } else if (optionSel == 12 && (dir || nav.select)) {
-          fxLevel = dir ? std::clamp(fxLevel + dir, 0, 10) : (fxLevel + 1) % 11;  // the stick stops at the ends, the trigger goes round
-          saveSettings();
-        } else if (optionSel == 13 && nav.select) {
-          const std::string keep = songs.empty() ? "" : songs[songSel].id;
-          songs = library::scan(dirs);
-          songSel = 0;
-          for (size_t i = 0; i < songs.size(); i++)
-            if (songs[i].id == keep) songSel = (int)i;
-          artFor.clear();
-          optionNote = songs.empty() ? "NO SONGS FOUND" : "FOUND " + std::to_string(songs.size()) + " SONGS";
-          platform::log("game: rescan, %zu songs", songs.size());
-        } else if (optionSel == 14 && nav.select) {
-          screen = Screen::Title;
         }
-        if (nav.back) screen = Screen::Title;
+        if (nav.back) screen = up;
         break;
       }
       case Screen::Select:
