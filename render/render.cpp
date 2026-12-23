@@ -1544,8 +1544,8 @@ void addTrail(Glow &g, const std::vector<TrailPoint> &tr, double now, const floa
   }
 }
 
-// A good cut: a slash of light along the swing, and sparks thrown the way the blade went. Fx::dir is that way (0 = unknown: no slash).
-void addCutFlash(Glow &g, const Fx &f, float age, const float colour[3], float power) {
+// A good cut: a slash of light along the swing, a burst of sparks all round and a jet of them the way the blade went. amount scales how many. Fx::dir is that way (0 = unknown: no slash).
+void addCutFlash(Glow &g, const Fx &f, float age, const float colour[3], float power, float amount) {
   const float dl = std::sqrt(f.dir.x * f.dir.x + f.dir.y * f.dir.y);
   if (dl < 1e-3f) return;
   const float dx = f.dir.x / dl, dy = f.dir.y / dl, z = f.pos.z;
@@ -1558,17 +1558,47 @@ void addCutFlash(Glow &g, const Fx &f, float age, const float colour[3], float p
       g.beam(f.pos, end, r, 0, hot, 1.4f * k, 0);
     }
   }
-  if (age < 0.4f) {
-    uint32_t h = (uint32_t)(int64_t)(f.t * 1000) * 2654435761u ^ (uint32_t)f.color;
-    auto rnd = [&] { h ^= h << 13, h ^= h >> 17, h ^= h << 5; return (h & 0xffff) / 65535.0f; };
-    h |= 1;
-    for (int i = 0; i < 6 + (int)(8 * fxLow() + 12 * fxOver()); i++) {
-      const float spread = (rnd() - 0.5f) * 2.4f, v = 2.0f + 4.0f * rnd(), vz = (rnd() - 0.6f) * 2.0f, ca = std::cos(spread), sa = std::sin(spread);
-      const float vx = (dx * ca - dy * sa) * v, vy = (dx * sa + dy * ca) * v;
-      auto at = [&](float a) { const float e = a * (1 - 0.9f * a); return game::Vec3{f.pos.x + vx * e, f.pos.y + vy * e - 3.0f * a * a, z + vz * e}; };
-      const float k = power * (1 - age / 0.4f);
-      g.beam(at(age), at(std::max(0.0f, age - 0.035f)), 0.012f, 0.004f, colour, 1.3f * k, 0.1f * k);
+  // Sparks, white-hot and cooling to the saber's colour. every number comes from `h`, so a spark keeps its path from frame to frame: draw the
+  // same count of numbers for each one, always.
+  uint32_t h = ((uint32_t)(int64_t)(f.t * 1000) * 2654435761u ^ (uint32_t)f.color) | 1;
+  auto rnd = [&] { h ^= h << 13, h ^= h >> 17, h ^= h << 5; return (h & 0xffff) / 65535.0f; };
+  float nx = f.normal.x, ny = f.normal.y;
+  const float nl = std::sqrt(nx * nx + ny * ny);
+  if (nl > 0.1f) nx /= nl, ny /= nl;
+  else nx = -dy, ny = dx;
+  const float many = amount * fxGain(0.25f, 1.6f);
+  // one spark at `from`, velocity v, slowed by the air and pulled down; its tail reaches `tail` seconds back along the path
+  auto spark = [&](const game::Vec3 &from, const float v[3], float life, float tail, float drag, float width, float bright) {
+    if (age >= life) return;
+    auto at = [&](float t) {
+      const float go = (1 - std::exp(-drag * t)) / drag;
+      return game::Vec3{from.x + v[0] * go, from.y + v[1] * go - 2.2f * t * t, from.z + v[2] * go};
+    };
+    const float u = age / life, k = power * bright * (1 - u * u * u), white = 1 - u * u;
+    const game::Vec3 head = at(age), end = at(std::max(0.0f, age - tail));
+    const float r = std::max(width, 0.0011f * eyeDist(g.vp, head.x, head.y, head.z));  // never thinner than about a pixel
+    float c[3];
+    for (int i = 0; i < 3; i++) c[i] = colour[i] + ((pal().mono ? 0.9f : 1.0f) - colour[i]) * white * 0.85f;
+    if (width < 0.004f) return g.beam(head, end, r, r * 0.4f, c, k, 0.2f * k);
+    // the big ones come to a point at both ends, with a tinted glow round them
+    const game::Vec3 mid = at(std::max(0.0f, age - tail * 0.3f));
+    for (const bool core : {true, false}) {
+      const float *q = core ? c : colour, w = core ? r : r * 4, b = core ? k : 0.35f * k;
+      g.beam(head, mid, w * 0.15f, w, q, b, b), g.beam(mid, end, w, w * 0.2f, q, b, 0.15f * b);
     }
+  };
+  // the burst: long streaks all round the block
+  const int burst = (int)(30 * many), jet = (int)(110 * many);
+  for (int i = 0; i < burst; i++) {
+    const float a = 6.2831853f * (i + rnd()) / burst, speed = 3.5f + 5.5f * rnd(), ca = std::cos(a), sa = std::sin(a), start = 0.06f + 0.1f * rnd(), away = 0.4f - 2.6f * rnd();
+    const float way[2] = {dx * ca + nx * sa, dy * ca + ny * sa}, v[3] = {way[0] * speed, way[1] * speed, away};  // z: mostly away from the player's face
+    spark({f.pos.x + way[0] * start, f.pos.y + way[1] * start, z}, v, 0.22f + 0.14f * rnd(), 0.055f, 5.0f, 0.0065f, 1.6f);
+  }
+  // the jet: a dense spray out of the cut, the way the blade went
+  for (int i = 0; i < jet; i++) {
+    const float q = rnd() + rnd() - 1, spread = 0.42f * q, speed = 3.0f + 9.0f * rnd(), ca = std::cos(spread), sa = std::sin(spread), back = 0.18f * (rnd() - 0.5f), away = 0.5f - 2.5f * rnd();
+    const float v[3] = {(dx * ca + nx * sa) * speed, (dy * ca + ny * sa) * speed, away};
+    spark({f.pos.x + dx * back, f.pos.y + dy * back, z + 0.3f * (rnd() - 0.5f)}, v, 0.22f + 0.22f * rnd(), 0.045f, 4.0f, 0.0032f, 1.3f);
   }
 }
 
@@ -1773,7 +1803,7 @@ void drawActors(const Mat4 &vp, const Scene &s, const game::Config &cfg, const f
   if (s.effects)
     for (const Fx &f : *s.effects) {
       const float age = (float)(s.now - f.t);
-      if (age >= 0 && age < 0.45f && f.color < 2) addCutFlash(g, f, age, pal().glow[hand(f.color)], power);
+      if (age >= 0 && age < 0.45f && f.color < 2) addCutFlash(g, f, age, pal().glow[hand(f.color)], power, s.hotCuts ? 1.0f : 0.4f);  // SIMPLE cuts: fewer sparks too
     }
   g.flush();
 }
