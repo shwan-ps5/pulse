@@ -3,7 +3,7 @@
 // CS: scene space (m, y up, -z away from player). vp = projection*view, supplied by caller per eye (VR) or once (flat view).
 // state: file-scope `gfx` (programs/VAOs/buffers), `post` (bloom targets), palette ids. T: GL thread only.
 // draw order inside draw() (!): background (no depth) -> stage floor (drawStage: deck, mirrored actors, deck depth) -> rings (3D mode) ->
-//   lasers -> field lines -> panel -> actors (notes far-to-near, shards, sabers: additive glow shells, depth-write off, THEN core,
+//   lasers -> field lines -> panel -> actors (notes far-to-near, shards, sabers: additive glow, depth-write off, THEN core,
 //   then trails and cut flashes) -> HUD. anything opaque drawn after the saber glow overwrites it,
 //   because glow does not write depth: keep opaque UI BEFORE sabers (this was a real bug: menu hid saber glow).
 // !: the console GL does not clip at the eye plane: a big triangle with a vertex behind the camera vanishes. keep large flat things
@@ -144,6 +144,22 @@ void main() {
   if (heat > 0.0) c += glowing(heat * exp(-fromCut * 20.0));
   if (fire > 0.0) c += glowing(fire);
   o = vec4(mix(c, fogColor, fog) * mirror(), 1.0);
+})";
+// the light round a blade: a closed hull (cylinder) is drawn only to cover the pixels; the brightness comes from how near the sight line passes
+// to the blade a..b, so it fades smoothly at every angle, end-on too. the hull's front and back each give half (additive): no culling needed,
+// and what stands inside the glow is half lit. reach = where it ends (the hull must contain that), size = width, peak = brightness at the core.
+const char *kHaloFs = "#version 460 core" MIRROR_GLSL R"(
+in vec3 n;
+uniform vec3 eye, a, b, color;
+uniform float reach, size, peak;
+out vec4 o;
+void main() {
+  vec3 d = normalize(w - eye), v = b - a, e = eye - a;
+  float dv = dot(d, v), de = dot(d, e), s = clamp((dot(v, e) - dv * de) / max(dot(v, v) - dv * dv, 1e-6), 0.0, 1.0);
+  float r = length(e + d * max(s * dv - de, 0.0) - v * s), x = min(r / reach, 1.0), k = r / size;
+  float g = (1.0 - x * x) * (1.0 - x * x) / (1.0 / peak + k * k / 2.4);
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;  // breaks up 8-bit steps in the dim part
+  o = vec4(max(color * 0.5 * g * mirror() + grain * step(x, 0.999) / 255.0, 0.0), 1.0);
 })";
 const char *kLineVs = R"(#version 460 core
 layout(location = 0) in vec3 pos;
@@ -342,9 +358,10 @@ unsigned program(const char *vs, const char *fs) {
 
 // all GL objects the renderer owns, created once by initGfx(); uniform locations cached for the solid/line/text programs.
 struct Gfx {
-  unsigned solid, block, line, cubeVao, lineVao, lineVbo, triVao, cylVao, textProg, artProg, textVao, textVbo, atlas, artTex, bgProg, deckProg, downProg, upProg, compProg, emptyVao, fxVao, fxVbo;
+  unsigned solid, block, halo, line, cubeVao, lineVao, lineVbo, triVao, cylVao, textProg, artProg, textVao, textVbo, atlas, artTex, bgProg, deckProg, downProg, upProg, compProg, emptyVao, fxVao, fxVbo;
   int vp, model, color, lit, fog, fogColor, lineVp, textVp, mir, lineMir;
   int bVp, bModel, bColor, bFog, bFogColor, bEye, bLamp, bMir, bLight, bMode, bCut, bHeat, bBurn, bEmber, bShape, bCapU, bCapV;
+  int hVp, hModel, hEye, hA, hB, hColor, hReach, hSize, hPeak, hMir;
 } gfx;
 
 // block models (makeBlocks): body and the glowing arrow per model, dot and line shared. the arrows point up (+y) in the unit block.
@@ -359,11 +376,10 @@ struct BlockMeshes {
 } blocks;
 
 // saber models (makeSabers), after CLASSIC which is plain cylinders. metal, spark (glowing parts of the hilt): metres, z from the hand toward
-// the tip. blade: z 0..1, stretched from `start` to the tip. glowFrom, shell, strength: where the glow round it begins (z), its size, its brightness.
+// the tip. blade: z 0..1, stretched from `start` to the tip. glowFrom, shell, peak: where the glow round it begins (z), its size, its brightness at the core.
 struct SaberMesh {
   Mesh metal, spark, blade;
-  float start, glowFrom, shell, strength;
-  int firstShell;
+  float start, glowFrom, shell, peak;
 };
 constexpr int kSaberModels = 3;
 SaberMesh saberMeshes[kSaberModels];
@@ -589,7 +605,7 @@ void makeSabers() {
   };
   {
     SaberMesh &m = saberMeshes[0];
-    m.start = 0.38f, m.glowFrom = 0.17f, m.shell = 0.6f, m.strength = 1.0f, m.firstShell = 0;
+    m.start = 0.38f, m.glowFrom = 0.17f, m.shell = 0.75f, m.peak = 2.4f;
     std::vector<Pt> grip = {{-0.062f, 0.0f}, {-0.062f, 0.026f}, {-0.05f, 0.031f}, {-0.044f, 0.024f}};
     for (int i = 0; i < 9; i++) {  // ribs, each flaring toward the guard; the grip widens a little on the way
       const float z = -0.04f + i * 0.016f, r = 0.019f + 0.0009f * i;
@@ -618,7 +634,7 @@ void makeSabers() {
   }
   {
     SaberMesh &m = saberMeshes[1];
-    m.start = 0.30f, m.glowFrom = 0.25f, m.shell = 1.0f, m.strength = 0.7f, m.firstShell = 1;
+    m.start = 0.30f, m.glowFrom = 0.25f, m.shell = 1.25f, m.peak = 0.6f;  // dim at the core, so the strands stay apart
     // one strand: angle runs on from the cage into the braid, so the two meshes meet
     constexpr int kStrands = 4;
     const float cage0 = 0.115f, braidR = 0.021f, cageTurn = 0.55f;
@@ -662,7 +678,7 @@ void makeSabers() {
   }
   {
     SaberMesh &m = saberMeshes[2];
-    m.start = 0.165f, m.glowFrom = 0.135f, m.shell = 1.35f, m.strength = 0.9f, m.firstShell = 0;
+    m.start = 0.165f, m.glowFrom = 0.135f, m.shell = 1.4f, m.peak = 2.0f;
     uint32_t seed = 77;
     auto rnd = [&] { seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5; return (seed & 0xffff) / 65535.0f; };
     // one six-sided tile lying on the hilt's surface at angle a, height z, radius r, `size` across the corners
@@ -711,6 +727,10 @@ bool initGfx() {
   gfx.lineVp = glGetUniformLocation(gfx.line, "vp");
   gfx.mir = glGetUniformLocation(gfx.solid, "mir"), gfx.lineMir = glGetUniformLocation(gfx.line, "mir");
   gfx.block = program(kBlockVs, kBlockFs);
+  gfx.halo = program(kVs, kHaloFs);
+  auto of = [](const char *n) { return glGetUniformLocation(gfx.halo, n); };
+  gfx.hVp = of("vp"), gfx.hModel = of("model"), gfx.hEye = of("eye"), gfx.hA = of("a"), gfx.hB = of("b"), gfx.hColor = of("color"), gfx.hReach = of("reach"),
+  gfx.hSize = of("size"), gfx.hPeak = of("peak"), gfx.hMir = of("mir");
   auto at = [](const char *n) { return glGetUniformLocation(gfx.block, n); };
   gfx.bVp = at("vp"), gfx.bModel = at("model"), gfx.bColor = at("color"), gfx.bFog = at("fog"), gfx.bFogColor = at("fogColor"), gfx.bEye = at("eye"), gfx.bLamp = at("lamp"), gfx.bMir = at("mir"), gfx.bLight = at("light"), gfx.bMode = at("mode"), gfx.bCut = at("cut"), gfx.bHeat = at("heat"),
   gfx.bBurn = at("burn"), gfx.bEmber = at("ember"), gfx.bShape = at("shape"), gfx.bCapU = at("capU"), gfx.bCapV = at("capV");
@@ -947,7 +967,7 @@ void noteCube(const Mat4 &vp, const Mat4 &base, float size, int color, int dir, 
 
 int saberModel = 0;  // Options SABERS: 0 CLASSIC, then saberMeshes
 
-// a saber: glow shells (additive, no depth write), then the blade and hilt over them. c = hand. plain: no shells.
+// a saber: its glow (kHaloFs, additive, no depth write), then the blade and hilt over it. c = hand. plain: no glow.
 // inv: the drawn blade ends exactly at p.tip whatever the model, since that is what cuts.
 void drawSaber(const Mat4 &vp, const game::SaberPose &p, int c, bool plain, bool hdr, const float bg[3]) {
   const game::Vec3 &b = p.base, &t = p.tip;
@@ -972,15 +992,23 @@ void drawSaber(const Mat4 &vp, const game::SaberPose &p, int c, bool plain, bool
   const SaberMesh *m = saberModel ? &saberMeshes[saberModel - 1] : nullptr;
   const float *glowColour = pal().glow[h];
   if (!plain) {
-    const float from = m ? m->glowFrom : 0.0f, mid = (from + len) / 2;
+    // the bloom spreads the light once more on the flat view: less of it there
+    const float from = m ? m->glowFrom : 0.02f, size = 0.018f * (m ? m->shell : 1.0f), reach = 0.13f * (m ? m->shell : 1.0f), k = hdr ? 0.65f : 1.0f;
+    const game::Vec3 eye = eyeOf(vp);
+    const Mat4 hull = hand0 * translation(0, 0, (from + len) / 2) * scale(reach * 2.04f, reach * 2.04f, len - from + reach * 2);  // 2.04: its flat sides must clear `reach`
+    glUseProgram(gfx.halo);
+    glUniformMatrix4fv(gfx.hVp, 1, GL_FALSE, vp.m);
+    glUniformMatrix4fv(gfx.hModel, 1, GL_FALSE, hull.m);
+    glUniform3f(gfx.hEye, eye.x, eye.y, eye.z);
+    glUniform3f(gfx.hA, b.x + fz[0] * from, b.y + fz[1] * from, b.z + fz[2] * from);
+    glUniform3f(gfx.hB, t.x, t.y, t.z);
+    glUniform3f(gfx.hColor, glowColour[0] * k, glowColour[1] * k, glowColour[2] * k);
+    glUniform1f(gfx.hReach, reach), glUniform1f(gfx.hSize, size), glUniform1f(gfx.hPeak, m ? m->peak : 2.4f);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     glDepthMask(GL_FALSE);
-    static const float shell[4][2] = {{0.045f, 0.55f}, {0.075f, 0.28f}, {0.12f, 0.14f}, {0.19f, 0.07f}};
-    for (int i = m ? m->firstShell : 0; i < 4; i++) {
-      const float w = shell[i][0] * (m ? m->shell : 1.0f), k = shell[i][1] * (m ? m->strength : 1.0f), col[3] = {glowColour[0] * k, glowColour[1] * k, glowColour[2] * k};
-      solid(vp, hand0 * translation(0, 0, mid) * scale(w, w, len - from + w * 0.5f), gfx.cylVao, kCylVerts, col, 0.0f, 0.0f, bg);
-    }
+    glBindVertexArray(gfx.cylVao);
+    glDrawArrays(GL_TRIANGLES, 0, kCylVerts);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
   }
@@ -992,7 +1020,7 @@ void drawSaber(const Mat4 &vp, const game::SaberPose &p, int c, bool plain, bool
     return;
   }
   // less boost than the classic: the strands and steps have to stay apart under the bloom
-  const float boost = hdr ? 1.35f : 1.0f, metal[3] = {0.13f, 0.13f, 0.15f}, lamp[3] = {0, 0, m->start - 0.04f};
+  const float boost = hdr ? 1.1f : 1.0f, metal[3] = {0.13f, 0.13f, 0.15f}, lamp[3] = {0, 0, m->start - 0.04f};
   float hot[3], edge[3];
   for (int k = 0; k < 3; k++) hot[k] = (pal().mono ? core[k] : 0.35f + 0.65f * core[k]) * boost, edge[k] = glowColour[k] * 0.75f;
   glossy(vp, hand0, m->metal, metal, 0.0f, bg, lamp, 1, glowColour);
@@ -1018,7 +1046,7 @@ void drawSlice(const Mat4 &vp, const Fx &f, float age, int model, float size, fl
   const float cl = std::sqrt(cu[0] * cu[0] + cu[1] * cu[1] + cu[2] * cu[2]) / 0.9f;
   for (float &x : cu) x /= cl;
   const float cv[3] = {local[1] * cu[2] - local[2] * cu[1], local[2] * cu[0] - local[0] * cu[2], local[0] * cu[1] - local[1] * cu[0]};
-  const float cool = good ? std::pow(1 - u, 1.3f) : 0.0f, k = hdr ? 1.5f : 1.0f;
+  const float cool = good ? std::pow(1 - u, 1.3f) * (hdr ? 0.78f : 1.0f) : 0.0f, k = hdr ? 1.1f : 1.0f;  // the bloom adds its own heat
   const float ember[3] = {(pal().mono ? 0.7f : 1.0f) * k, (pal().mono ? 0.7f : 0.30f) * k, (pal().mono ? 0.7f : 0.05f) * k};
   const bool dark = darkMarker(colour);
   float mark[3];
@@ -1790,6 +1818,7 @@ void drawStage(const Mat4 &vp, const Scene &s, const game::Config &cfg, const fl
   auto mirror = [&](float w) {
     glProgramUniform4f(gfx.solid, gfx.mir, eye.x, eye.y, eye.z, w);
     glProgramUniform4f(gfx.block, gfx.bMir, eye.x, eye.y, eye.z, w);
+    glProgramUniform4f(gfx.halo, gfx.hMir, eye.x, eye.y, eye.z, w);
     glProgramUniform4f(gfx.line, gfx.lineMir, eye.x, eye.y, eye.z, w);
   };
   mirror(halfW - 0.07f);  // inside the light strips
