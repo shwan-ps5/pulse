@@ -64,22 +64,24 @@ The decisions are unit-tested (game_test #13 human bot, #14 clash); the motor is
 All of these are on the Options > VISUALS page (enum Opt, kVisualsPage in main.cpp); play settings are on Options itself (kOptionsPage).
 Options STAGE (`stageFx`, default ON desktop, OFF console until its frame time is measured on the headset): catwalk + reflections (drawStage) and
 beat lasers (drawLasers), in a song only, never behind a panel. Reflection = actors redrawn with vp*scale(1,-1,1), clipped per fragment to the deck
-(no stencil in the eye framebuffer), so it doubles note/saber draws per eye. Lasers draw before notes => never cover a block.
+(no stencil in the eye framebuffer). The mirrored pass uses the rough block meshes (blocks.far, also for blocks past kFarBlock) and leaves out halves,
+shards and sparks. Order in draw(): deck, then the sky at the far plane (fills only what the deck left), then the rest: the fractal is the dearest part of a frame. Lasers draw before notes => never cover a block.
 Trails (`trails[]`, pushTrails once per frame, kTrailLife) and cut slash/sparks (Fx::dir) are independent of STAGE; SABER GLOW off removes the trails.
-Look at them: `--shot`, and `--vr --shot` for both eyes side by side without bloom.
+TV view: FXAA inside the composite pass (kCompFs); the headset has no edge smoothing. Look at them: `--shot`, and `--vr --shot` for both eyes side by side without bloom.
 
 Options EFFECTS 0..10 (render::setEffects; fxLow/fxOver/fxGain): scales rings, fractal, lasers, bloom, trails, sparks. inv: 8 = the look as tuned, every
-factor 1; 0 = no rings/fractal/lasers; 9-10 add saturation and a second laser fan. new effects must scale with it and never flash faster at 10.
+factor 1; 0 = no rings/fractal/lasers; 9-10 add saturation and a second laser fan. new effects must scale with it and never flash faster at 10. fxOverLit() = fxOver eased off while many blocks are coming (crowdAt):
+use it for brightness only, never for a count (things would pop).
 Block models (render.cpp makeBlocks, Options BLOCKS): CLASSIC, DISCS, FACETS, MIXED (by song section). Meshes are built in code in the unit block, no
 back side; body = glossy shader (kBlockFs), marker = unlit mesh pointing up. The whole block rolls to its cut direction; the hit box does not.
 New model: body + arrow in makeBlocks, the same solid in solidAt() (kBlockFs), kModels, a name in blocksName.
 Cuts (Options CUTS): HOT SLICE = drawSlice, the block clipped to each side of the blade's plane (cutFx in main.cpp) + a cap quad filled where solidAt()<0;
-SIMPLE = the shards. `whole` meshes have the back side because halves tumble.
+they burn away from the cut outward from 0.2 s and are gone at kSliceLife 0.5 s, so as not to hide the next blocks. SIMPLE = the shards. `whole` meshes have the back side because halves tumble.
 Saber models (makeSabers, Options SABERS): CLASSIC (cylinders), SPIRE, HELIX, HEX = metal + spark (glowing hilt parts) in metres from the hand, blade
 stretched to the tip. Looks only: hit tests use base->tip. SaberPose::up (from the controller) turns the hilt with the wrist; rules ignore it.
 
 ## persistent files
-`<STORAGE>` = `/download0/` console, `build/` desktop. settings.txt "paletteId swap bgMode area hands plainSabers hints seated stage blocks sabers hotcuts effects"; seeds.txt "id seed"; scores.txt
+`<STORAGE>` = `/download0/` console, `build/` desktop. settings.txt "paletteId swap bgMode area hands plainSabers hints seated stage blocks sabers hotcuts effects sparks"; seeds.txt "id seed"; scores.txt
 "id[~seed]:diff score acc combo plays [rating]"; blade-axis.txt; cache/*.pulse. Songs: `/mnt/usbN/songs`, `<STORAGE>songs` (user music) and `/app0/assets/songs` (shipped), all `**.mp3` (+ optional index.txt).
 .pulse format: see mapper.cpp write()/read(). index.txt: "relative/path.mp3[<TAB>bytes]" per line.
 

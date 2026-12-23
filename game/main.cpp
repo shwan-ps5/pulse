@@ -151,6 +151,7 @@ bool paletteSwap = false;
 int blockModel = 0;  // Options BLOCKS: render::blocksName
 int saberModel = 0;  // Options SABERS: render::sabersName
 int fxLevel = 8;     // Options EFFECTS: 0..10, render::setEffects
+bool sparks = true;   // Options SPARKS: those a good cut throws; off leaves its slash of light
 bool hotCuts = true;  // Options CUTS: HOT SLICE (two solid halves, glowing edge) or SIMPLE (small shards, cheaper)
 bool seated = false;       // Options SEATED: the field sits lower and tighter (game::configFor) for a chair or wheelchair
 bool showHints = true;     // Options HINTS: button reminders under the menus and at the start of a song
@@ -209,8 +210,8 @@ std::string scoreKey(const std::string &id) {
 // reads settings.txt (palette, swap hands, background mode, play area, hands) and seeds.txt; applies the palette. missing files = defaults.
 void loadSettings() {
   if (FILE *f = std::fopen(STORAGE "settings.txt", "r")) {
-    int p = 0, sw = 0, bg = bgMode, area = playArea, hands = playHands, plain = 0, hints = 1, seat = 0, stage = stageFx ? 1 : 0, model = 0, saber = 0, hot = 1, fx = fxLevel;
-    const int got = std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %d", &p, &sw, &bg, &area, &hands, &plain, &hints, &seat, &stage, &model, &saber, &hot, &fx);
+    int p = 0, sw = 0, bg = bgMode, area = playArea, hands = playHands, plain = 0, hints = 1, seat = 0, stage = stageFx ? 1 : 0, model = 0, saber = 0, hot = 1, fx = fxLevel, spark = 1;
+    const int got = std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d", &p, &sw, &bg, &area, &hands, &plain, &hints, &seat, &stage, &model, &saber, &hot, &fx, &spark);
     if (got >= 2 && p >= 0 && p < render::paletteCount()) paletteId = p, paletteSwap = sw != 0;
     if (got >= 3 && bg >= 0 && bg < 3) bgMode = bg;
     if (got >= 4 && area >= 0 && area < 3) playArea = area;
@@ -223,6 +224,7 @@ void loadSettings() {
     if (got >= 11 && saber >= 0 && saber < render::sabersCount()) saberModel = saber;
     if (got >= 12) hotCuts = hot != 0;
     if (got >= 13 && fx >= 0 && fx <= 10) fxLevel = fx;
+    if (got >= 14) sparks = spark != 0;
     std::fclose(f);
   }
   if (FILE *f = std::fopen(STORAGE "seeds.txt", "r")) {
@@ -244,7 +246,7 @@ void saveSettings() {
   render::setSabers(saberModel);
   render::setEffects(fxLevel);
   if (FILE *f = std::fopen(STORAGE "settings.txt", "w")) {
-    std::fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %d\n", paletteId, paletteSwap ? 1 : 0, bgMode, playArea, playHands, plainSabers ? 1 : 0, showHints ? 1 : 0, seated ? 1 : 0, stageFx ? 1 : 0, blockModel, saberModel, hotCuts ? 1 : 0, fxLevel);
+    std::fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", paletteId, paletteSwap ? 1 : 0, bgMode, playArea, playHands, plainSabers ? 1 : 0, showHints ? 1 : 0, seated ? 1 : 0, stageFx ? 1 : 0, blockModel, saberModel, hotCuts ? 1 : 0, fxLevel, sparks ? 1 : 0);
     std::fclose(f);
   }
 }
@@ -511,9 +513,9 @@ void buildHelp() {
 
 // the settings, by name. two pages: how it plays (Options) and how it looks (Visuals). a page is a list of these, in the order shown.
 // new setting: a name here, a place in a page, its text and help below, its action in main()'s Options case, settings.txt.
-enum class Opt { Visuals, SwapHands, PlayArea, Hands, Seated, Hints, Rescan, Colours, Blocks, Sabers, SaberGlow, Cuts, Background, Stage, Effects, Back };
+enum class Opt { Visuals, SwapHands, PlayArea, Hands, Seated, Hints, Rescan, Colours, Blocks, Sabers, SaberGlow, Cuts, Sparks, Background, Stage, Effects, Back };
 const std::vector<Opt> kOptionsPage = {Opt::Visuals, Opt::PlayArea, Opt::Hands, Opt::SwapHands, Opt::Seated, Opt::Hints, Opt::Rescan, Opt::Back};
-const std::vector<Opt> kVisualsPage = {Opt::Blocks, Opt::Sabers, Opt::SaberGlow, Opt::Cuts, Opt::Colours, Opt::Background, Opt::Stage, Opt::Effects, Opt::Back};
+const std::vector<Opt> kVisualsPage = {Opt::Blocks, Opt::Sabers, Opt::SaberGlow, Opt::Cuts, Opt::Sparks, Opt::Colours, Opt::Background, Opt::Stage, Opt::Effects, Opt::Back};
 
 // a setting's row: name and present value.
 std::string optionText(Opt o) {
@@ -532,6 +534,7 @@ std::string optionText(Opt o) {
     case Opt::Sabers: return choice("SABERS", render::sabersName(saberModel));
     case Opt::SaberGlow: return onOff("SABER GLOW", !plainSabers);
     case Opt::Cuts: return choice("CUTS", hotCuts ? "HOT SLICE" : "SIMPLE");
+    case Opt::Sparks: return onOff("SPARKS", sparks);
     case Opt::Background: return choice("BACKGROUND", kBgNames[bgMode]);
     case Opt::Stage: return onOff("STAGE", stageFx);
     case Opt::Effects: return choice("EFFECTS", std::string(fxLevel, '#') + std::string(10 - fxLevel, '-') + " " + std::to_string(fxLevel));
@@ -555,6 +558,7 @@ const char *optionHelp(Opt o) {
     case Opt::Sabers: return "THE LOOK OF THE SABERS ONLY: THEY ALL REACH EQUALLY FAR";
     case Opt::SaberGlow: return "OFF: BARE BLADES WITH NO LIGHT AROUND THEM AND NO TRAILS";
     case Opt::Cuts: return "HOT SLICE: TWO GLOWING HALVES. SIMPLE IF THE PICTURE STUTTERS";
+    case Opt::Sparks: return "SPARKS OFF A GOOD CUT. OFF IF CUTS MAKE THE PICTURE STUTTER";
     case Opt::Background: return "RINGS AND FRACTALS THAT FOLLOW THE MUSIC";
     case Opt::Stage: return "A CATWALK THAT MIRRORS THE BLOCKS, AND LASERS ON THE BEAT";
     case Opt::Effects:
@@ -800,7 +804,7 @@ render::Scene sceneAt(double now) {
   s.now = now, s.diff = diff, s.plainSabers = plainSabers, s.sabers = sabers, s.effects = &effects, s.clock = platform::seconds();
   if (inSong && songLoaded) s.song = &song, s.downbeatPhase = song.downbeatPhase;
   if (screen == Screen::Playing) s.session = session.get();
-  s.trails = trails, s.stage = stageFx, s.hotCuts = hotCuts;
+  s.trails = trails, s.stage = stageFx, s.hotCuts = hotCuts, s.sparks = sparks;
   s.panel = havePanel ? &panel : nullptr;
   return s;
 }
@@ -1170,6 +1174,7 @@ int main(int argc, char **argv) {
             case Opt::Sabers: turn(saberModel, render::sabersCount()); break;
             case Opt::SaberGlow: plainSabers = !plainSabers; break;
             case Opt::Cuts: hotCuts = !hotCuts; break;
+            case Opt::Sparks: sparks = !sparks; break;
             case Opt::Background: turn(bgMode, 3); break;
             case Opt::Stage: stageFx = !stageFx; break;
             case Opt::Effects: fxLevel = dir ? std::clamp(fxLevel + dir, 0, 10) : (fxLevel + 1) % 11; break;  // the stick stops at the ends, the trigger goes round

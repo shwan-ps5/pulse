@@ -57,6 +57,7 @@ struct Scene {
   const game::SaberPose *sabers = nullptr;  // [2]
   const std::vector<Fx> *effects = nullptr;
   const std::vector<TrailPoint> *trails = nullptr;  // [2], or null for none. not drawn with plainSabers
+  bool sparks = true;    // good cuts throw sparks
   bool hotCuts = false;  // cut blocks fall in two halves with a glowing edge, instead of a few small shards
   bool stage = false;  // the catwalk with its reflections, and the lasers: in a song only, never behind a panel
   const Panel *panel = nullptr;

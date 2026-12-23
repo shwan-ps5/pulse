@@ -92,6 +92,14 @@ uniform vec3 ember;
 uniform int shape;
 out vec4 o;
 vec3 glowing(float t) { return ember * t * 1.7 + vec3(1.0, 0.85, 0.5) * 0.9 * t * t * t * t * t; }
+float hash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 e = vec2(0.0, 1.0);
+  return mix(mix(mix(hash(i), hash(i + e.yxx), f.x), mix(hash(i + e.xyx), hash(i + e.yyx), f.x), f.y),
+             mix(mix(hash(i + e.xxy), hash(i + e.yxy), f.x), mix(hash(i + e.xyy), hash(i + e.yyy), f.x), f.y), f.z);
+}
 float roundBox(vec3 a, float h, float r) { vec3 d = a - (h - r); return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0) - r; }
 // signed distance (about) to the block models of makeBlocks: keep the numbers in step with it.
 float solidAt(vec3 p) {
@@ -114,9 +122,10 @@ void main() {
   float fromCut = dot(q, cut.xyz) - cut.w, fire = 0.0;
   if (mode != 3 && fromCut < 0.0) discard;
   if (burn > 0.0) {
-    float grain = 0.5 + 0.25 * (sin(q.x * 21.0 + 3.0 * sin(q.y * 13.0)) + sin(q.y * 19.0 + q.z * 17.0 + 2.0 * sin(q.z * 11.0)));
+    // from the cut outward, in fine grains
+    float grain = 0.45 * noise(q * 13.0) + 0.2 * noise(q * 31.0) + 0.35 * min(fromCut * 1.6, 1.0);
     if (grain < burn) discard;
-    fire = 0.8 * (1.0 - smoothstep(0.0, 0.12, grain - burn));
+    fire = 0.8 * (1.0 - smoothstep(0.0, 0.07, grain - burn));
   }
   vec3 N = normalize(n), V = normalize(eye - w), H = normalize(V + normalize(vec3(0.25, 0.8, 0.55)));
   if (mode == 3) {
@@ -321,9 +330,23 @@ out vec4 o;
 uniform sampler2D scene, bloom;
 uniform float strength;
 vec3 shoulder(vec3 x) { return mix(x, 0.8 + 0.2 * tanh((x - 0.8) / 0.2), step(0.8, x)); }
+float luma(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+// tone map, with FXAA in the same pass: neighbours are compared and averaged AFTER the shoulder, or a bright blade would still have hard steps
 void main() {
-  vec3 c = texture(scene, uv).rgb + texture(bloom, uv).rgb * strength;
-  o = vec4(shoulder(c), 1.0);
+  vec3 glow = texture(bloom, uv).rgb * strength;
+  vec2 px = 1.0 / vec2(textureSize(scene, 0));
+  #define AT(d) shoulder(texture(scene, uv + (d) * px).rgb + glow)
+  vec3 m = AT(vec2(0.0));
+  float a = luma(AT(vec2(-1, -1))), b = luma(AT(vec2(1, -1))), c = luma(AT(vec2(-1, 1))), d = luma(AT(vec2(1, 1))), l = luma(m);
+  float lo = min(l, min(min(a, b), min(c, d))), hi = max(l, max(max(a, b), max(c, d)));
+  if (hi - lo > max(0.04, hi * 0.125)) {
+    vec2 dir = vec2(c + d - a - b, a + c - b - d);  // along the edge
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + b + c + d) * 0.03125, 0.0078)), -4.0, 4.0);  // longer runs smear small text
+    vec3 near = 0.5 * (AT(dir * -0.1667) + AT(dir * 0.1667)), wide = 0.5 * near + 0.25 * (AT(dir * -0.5) + AT(dir * 0.5));
+    float w = luma(wide);
+    m = w < lo || w > hi ? near : wide;
+  }
+  o = vec4(m, 1.0);
 })";
 
 const char *kArtFs = R"(#version 460 core
@@ -372,6 +395,7 @@ struct Mesh {
 constexpr int kModels = 3;
 struct BlockMeshes {
   Mesh body[kModels], arrow[kModels], dot, bar;
+  Mesh far[kModels];        // bodies with fewer triangles: distant blocks and reflections (kFarBlock)
   Mesh whole[kModels], cap;  // bodies with their back side, for slices that tumble; the quad for the cut face
 } blocks;
 
@@ -422,11 +446,10 @@ struct Builder {
     for (int i : {0, 1, 2, 0, 2, 3}) vert(p[i], n[i]);
   }
   // a cube of half side h with edges rounded to radius r.
-  void roundCube(float h, float r, int sides) {
+  void roundCube(float h, float r, int sides, int seg = 3) {
     std::vector<float> g;  // grid steps along a side: the rounded ends in equal angles, one flat span between
-    constexpr int kSeg = 3;
-    for (int i = kSeg; i >= 0; i--) g.push_back(-(h - r) - r * std::tan(0.7853982f * i / kSeg));
-    for (int i = 0; i <= kSeg; i++) g.push_back(h - r + r * std::tan(0.7853982f * i / kSeg));
+    for (int i = seg; i >= 0; i--) g.push_back(-(h - r) - r * std::tan(0.7853982f * i / seg));
+    for (int i = 0; i <= seg; i++) g.push_back(h - r + r * std::tan(0.7853982f * i / seg));
     for (int f = 0; f < sides; f++) {
       aim(f);
       for (size_t i = 0; i + 1 < g.size(); i++)
@@ -546,16 +569,19 @@ void makeBlocks() {
       for (int i = 0; i < quarter; i++) p = {-p.second, p.first};
     return o;
   };
-  std::vector<Pt> half;
-  for (int i = 0; i <= 12; i++) half.push_back({0.32f * std::cos(3.14159265f * i / 12), 0.5f - 0.32f * std::sin(3.14159265f * i / 12)});
+  auto half = [](int n) {
+    std::vector<Pt> o;
+    for (int i = 0; i <= n; i++) o.push_back({0.32f * std::cos(3.14159265f * i / n), 0.5f - 0.32f * std::sin(3.14159265f * i / n)});
+    return o;
+  };
   // ! solidAt() in kBlockFs describes the same solids, to fill in a cut: change both
-  auto body = [&](int model, int sides) {
-    if (model == 0) b.roundCube(0.5f, 0.11f, sides);
-    else b.roundCube(0.4f, 0.04f, sides);
+  auto body = [&](int model, int sides, bool rough = false) {
+    if (model == 0) b.roundCube(0.5f, 0.11f, sides, rough ? 2 : 3);
+    else b.roundCube(0.4f, 0.04f, sides, rough ? 1 : 3);
     for (int f = 0; model && f < sides; f++) {
       b.aim(f);
       for (int k = 0; k < 4; k++) {
-        if (model == 1) b.plate(turned(half, k), 0.36f, 0.5f, 0.018f);
+        if (model == 1) b.plate(turned(half(rough ? 6 : 12), k), 0.36f, 0.5f, 0.018f);
         else b.plate(turned({{0.5f, 0.5f}, {0.21f, 0.5f}, {0.045f, 0.14f}, {0.14f, 0.045f}, {0.5f, 0.21f}}, k), 0.36f, 0.5f, 0.035f);
       }
       if (model == 2) b.plate({{0.075f, 0}, {0, 0.075f}, {-0.075f, 0}, {0, -0.075f}}, 0.36f, 0.48f, 0.02f);
@@ -563,7 +589,7 @@ void makeBlocks() {
     b.aim(0);
     return b.mesh();
   };
-  for (int m = 0; m < kModels; m++) blocks.body[m] = body(m, 5), blocks.whole[m] = body(m, 6);
+  for (int m = 0; m < kModels; m++) blocks.body[m] = body(m, 5), blocks.whole[m] = body(m, 6), blocks.far[m] = body(m, 5, true);
   const float corner[4][3] = {{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}}, ahead[4][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
   b.quad(corner, ahead);
   blocks.cap = b.mesh();
@@ -572,7 +598,7 @@ void makeBlocks() {
   blocks.arrow[0] = b.mesh();
 
   // the half discs stand in front of this and cut it to its curved shape
-  b.plate({{-0.48f, -0.48f}, {0.48f, -0.48f}, {0.48f, -0.30f}, {0, -0.02f}, {-0.48f, -0.30f}}, 0.39f, 0.45f, 0.01f);
+  b.plate({{-0.30f, -0.48f}, {0.30f, -0.48f}, {0.43f, -0.34f}, {0, 0.05f}, {-0.43f, -0.34f}}, 0.39f, 0.45f, 0.01f);  // no white in the far corners: they read as dots
   blocks.arrow[1] = b.mesh();
 
   for (float side : {-1.0f, 1.0f}) {
@@ -951,7 +977,7 @@ float blockRoll(int dir) {
 
 // One block centred where `base` puts it, its marker toward the player. The whole block is rolled to its cut direction (the arrow is part of
 // the shape), so a diagonal one stands on its corner; the hit box does not turn. hdr: the marker burns past white, for the bloom.
-void noteCube(const Mat4 &vp, const Mat4 &base, float size, int color, int dir, int model, bool hdr, float fog, const float bg[3]) {
+void noteCube(const Mat4 &vp, const Mat4 &base, float size, int color, int dir, int model, bool hdr, float fog, const float bg[3], bool rough = false) {
   const float *body = noteColour(color), white[3] = {1, 1, 1};
   const bool dark = darkMarker(body);
   float mark[3];
@@ -960,7 +986,7 @@ void noteCube(const Mat4 &vp, const Mat4 &base, float size, int color, int dir, 
   if (pal().frame[hand(color)]) solid(vp, roll * translation(0, 0, -0.1f * size) * scale(size * 1.2f, size * 1.2f, size * 0.9f), gfx.cubeVao, 36, white, 0.0f, fog, bg);
   const Mat4 m = roll * scale(size, size, size);
   const float lamp[3] = {0, dir < 8 ? -0.33f : 0.0f, dark ? 99.0f : 0.5f};
-  glossy(vp, m, blocks.body[model], body, fog, bg, lamp);
+  glossy(vp, m, (rough ? blocks.far : blocks.body)[model], body, fog, bg, lamp);
   const Mesh &sign = dir >= 9 ? blocks.bar : dir == 8 ? blocks.dot : blocks.arrow[model];
   solid(vp, m, sign.vao, sign.verts, mark, 0.0f, fog, bg);
 }
@@ -1028,7 +1054,7 @@ void drawSaber(const Mat4 &vp, const game::SaberPose &p, int c, bool plain, bool
   glossy(vp, hand0 * translation(0, 0, m->start) * scale(1, 1, len - m->start), m->blade, hot, 0.0f, bg, lamp, 2, edge);
 }
 
-constexpr float kSliceLife = 0.6f;  // s
+constexpr float kSliceLife = 0.5f;  // s. short, and burning away from 0.2 s on: the halves must not hide the next blocks
 
 // HOT SLICE: the block of cut `f` as two solid halves, parted along the plane the blade swept (Fx::normal, Fx::offset), flying off to either
 // side of it while the cut cools; at the end they burn away. grey and cold for a bad cut (f.color 2).
@@ -1053,7 +1079,7 @@ void drawSlice(const Mat4 &vp, const Fx &f, float age, int model, float size, fl
   for (int i = 0; i < 3; i++) mark[i] = dark ? 0.02f : good ? 0.35f + 0.65f * (1 - u) : 0.6f;
   const float lamp[3] = {99, 99, 99};
   glUseProgram(gfx.block);
-  glUniform1f(gfx.bHeat, cool), glUniform1f(gfx.bBurn, std::max(0.0f, (u - 0.55f) / 0.45f));
+  glUniform1f(gfx.bHeat, cool), glUniform1f(gfx.bBurn, std::max(0.0f, (u - 0.4f) / 0.6f));
   glUniform3fv(gfx.bEmber, 1, ember), glUniform1i(gfx.bShape, model), glUniform3fv(gfx.bCapU, 1, cu), glUniform3fv(gfx.bCapV, 1, cv);
   for (float side : {-1.0f, 1.0f}) {
     // about the middle of its half: parts at once, then drifts with the swing and falls, away from the player: out of the way of the next blocks
@@ -1132,15 +1158,18 @@ struct Glow {
 
 // one note in flight: position from (lane,row,time-now)*speed, grows in over its first 0.25 s, fogs with distance, culled
 // beyond the horizon, past hitZ+0.12 s, and when any of it would pass s.maxZ (so nothing flies through the headset at the eye plane).
-void noteBox(const mapper::Note &n, const game::Config &cfg, const Scene &s, const Mat4 &vp, const float bg[3]) {
+// mirrored: for the deck's reflection, which fades with distance: always the rough model, and none for the farthest blocks.
+constexpr float kFarBlock = 14, kMirrorReach = 40;  // m
+void noteBox(const mapper::Note &n, const game::Config &cfg, const Scene &s, const Mat4 &vp, const float bg[3], bool mirrored) {
   const double dt = n.time - s.now;
   const double horizon = (80.0 + cfg.hitZ) / s.speed;
   if (dt > horizon || dt < -0.12) return;
   const float x = (n.lane - 1.5f) * cfg.laneW, y = cfg.row0 + n.row * cfg.rowH, z = cfg.hitZ - (float)dt * s.speed;
   float grow = (float)std::min(1.0, (horizon - dt) / 0.25), size = cfg.noteSize * (0.3f + 0.7f * grow);
   if (z + 0.5f * size > s.maxZ || eyeDist(vp, x, y, z) < 0.9f * size + 0.15f) return;  // the whole block must stay in front of the eye plane (see eyeDist)
+  if (mirrored && z < -kMirrorReach) return;
   float fog = std::min(1.0f, (float)(dt / horizon)) * 0.85f;
-  noteCube(vp, translation(x, y, z), size, n.color, n.dir, modelFor(s, n.time), s.hdr, fog, bg);
+  noteCube(vp, translation(x, y, z), size, n.color, n.dir, modelFor(s, n.time), s.hdr, fog, bg, mirrored || z < -kFarBlock);
 }
 
 // Text is textured quads from the baked atlas. `em` is the height of the font's em square in metres.
@@ -1375,13 +1404,28 @@ float fxLow() { return std::min(1.0f, fxLevel / 8.0f); }
 float fxOver() { return std::max(0, fxLevel - 8) / 2.0f; }
 float fxGain(float atZero, float atTen) { return atZero + (1 - atZero) * fxLow() + (atTen - 1) * fxOver(); }
 
+// how crowded the next second or so is, 0..1, set by draw(). levels 9-10 give back most of their extra light then, so the blocks stay easy to
+// read. inv: only brightness follows it, never a count (beams and sparks would pop), and it moves slowly (no flashing).
+float crowd = 0;
+float fxOverLit() { return fxOver() * (1 - 0.7f * crowd); }
+float crowdAt(const Scene &s) {
+  if (!s.session) return 0;
+  const auto &notes = s.session->notes();
+  float sum = 0;
+  for (auto it = std::lower_bound(notes.begin(), notes.end(), s.now - 0.4, [](const mapper::Note &n, double v) { return n.time < v; }); it != notes.end() && it->time < s.now + 1.6; ++it) {
+    const float dt = (float)(it->time - s.now);
+    sum += smooth01(-0.4f, 0.2f, dt) * (1 - smooth01(0.8f, 1.6f, dt));
+  }
+  return smooth01(3, 8, sum);
+}
+
 // selects `prog` (bgProg or deckProg: they share kBgFs) and sets the uniforms of the sky.
 void skyUniforms(unsigned prog, const Mat4 &vp, const Scene &s, const Mood &m, float fractal) {
   glUseProgram(prog);
   glUniformMatrix4fv(glGetUniformLocation(prog, "vp"), 1, GL_FALSE, vp.m);
   auto f = [&](const char *n, float v) { glUniform1f(glGetUniformLocation(prog, n), v); };
   f("t", m.time), f("E", m.E), f("bass", m.bass), f("mid", m.mid), f("high", m.high), f("beat", m.beat), f("hue", m.hue), f("fracW", fractal),
-      f("quality", (float)s.bg), f("geo", s.bg && !s.bg3d && fxLevel ? 1.0f : 0.0f), f("ringK", fxLow()), f("over", fxOver());
+      f("quality", (float)s.bg), f("geo", s.bg && !s.bg3d && fxLevel ? 1.0f : 0.0f), f("ringK", fxLow()), f("over", fxOverLit());
   glUniform1i(glGetUniformLocation(prog, "sides"), m.sides);
 }
 
@@ -1397,12 +1441,15 @@ void drawBackground(const Mat4 &vp, const Scene &s) {
   const Mood m = moodAt(s);
   const float fractal = fractalWeight(s, m);
   lastBloom = (0.4f + 0.3f * m.E + 0.25f * m.beat * m.bass) * fxGain(0.5f, 0.9f);  // past 8 the colour does the work: more bloom only whitens
-  glDisable(GL_DEPTH_TEST);
+  // at the far plane: fills only what nothing has covered yet
+  glDepthFunc(GL_LEQUAL);
+  glDepthMask(GL_FALSE);
   skyUniforms(gfx.bgProg, vp, s, m, fractal);
   glUniform1f(glGetUniformLocation(gfx.bgProg, "deck"), 0);
   glBindVertexArray(gfx.emptyVao);
   glDrawArrays(GL_TRIANGLES, 0, 3);
-  glEnable(GL_DEPTH_TEST);
+  glDepthMask(GL_TRUE);
+  glDepthFunc(GL_LESS);
 }
 
 // The same neon rings as real geometry: polygon outlines in the scene that fly toward the player, around the
@@ -1470,7 +1517,7 @@ void drawLasers(const Mat4 &vp, const Scene &s) {
   if (!fxLevel) return;
   const int first = (int)std::ceil(6 * fxLow()), second = (int)(6 * fxOver());
   const game::Vec3 from = {0, 1.5f, -70};
-  const float power = (0.55f + 0.45f * m.E) * (s.hdr ? 2.4f : 1.9f) * fxGain(0.35f, 1.3f), wide = 1 + 0.4f * fxOver(), deep = 1.6f + 0.8f * fxOver();
+  const float power = (0.55f + 0.45f * m.E) * (s.hdr ? 2.4f : 1.9f) * (fxGain(0.35f, 1) + 0.3f * fxOverLit()), wide = 1 + 0.4f * fxOverLit(), deep = 1.6f + 0.8f * fxOver();
   for (int b = 0; b < first + second; b++) {
     const bool cross = b >= first;
     const int i = cross ? b - first : b;
@@ -1487,7 +1534,7 @@ void drawLasers(const Mat4 &vp, const Scene &s) {
       auto at = [&](float u) { return game::Vec3{from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, from.z + (to.z - from.z) * u}; };
       auto bright = [&](float u) {
         const float front = on ? (u - m.phase * 1.3f) * 5 : 9;
-        return power * level * smooth01(0.0f, 0.25f, u) * (0.45f + 0.9f * std::exp(-front * front));
+        return power * (cross ? 1 - 0.6f * crowd : 1) * level * smooth01(0.0f, 0.25f, u) * (0.45f + 0.9f * std::exp(-front * front));
       };
       for (int k = 0; k < kPieces; k++) {
         const float u0 = along(k), u1 = along(k + 1);
@@ -1558,6 +1605,7 @@ void addCutFlash(Glow &g, const Fx &f, float age, const float colour[3], float p
       g.beam(f.pos, end, r, 0, hot, 1.4f * k, 0);
     }
   }
+  if (amount <= 0) return;  // SPARKS off: the slash alone
   // Sparks, white-hot and cooling to the saber's colour. every number comes from `h`, so a spark keeps its path from frame to frame: draw the
   // same count of numbers for each one, always.
   uint32_t h = ((uint32_t)(int64_t)(f.t * 1000) * 2654435761u ^ (uint32_t)f.color) | 1;
@@ -1759,7 +1807,8 @@ namespace {
 
 // everything that moves in front of the player: notes, shards, sabers, trails, cut flashes. drawn once as is and, with a stage, once
 // mirrored (vp flipped in y); so nothing here may assume which way is up on screen, and every colour must go through solid() or Glow.
-void drawActors(const Mat4 &vp, const Scene &s, const game::Config &cfg, const float bg[3]) {
+// the mirrored pass leaves out what a cut throws off (halves, shards, sparks): too quick to miss in a reflection, and the dearest moment of a frame.
+void drawActors(const Mat4 &vp, const Scene &s, const game::Config &cfg, const float bg[3], bool mirrored = false) {
   // Notes still to be cut, far ones first so near ones draw over them.
   static const std::vector<mapper::Note> none;
   const std::vector<mapper::Note> &notes = s.session ? s.session->notes() : s.song ? s.song->maps[s.diff].notes : none;
@@ -1767,14 +1816,14 @@ void drawActors(const Mat4 &vp, const Scene &s, const game::Config &cfg, const f
   std::vector<const mapper::Note *> visible;
   for (auto it = first; it != notes.end() && it->time - s.now < 80.0 / s.speed; ++it)
     if (!s.session || s.session->state(it - notes.begin()) == game::NoteState::Pending) visible.push_back(&*it);
-  for (auto it = visible.rbegin(); it != visible.rend(); ++it) noteBox(**it, cfg, s, vp, bg);
+  for (auto it = visible.rbegin(); it != visible.rend(); ++it) noteBox(**it, cfg, s, vp, bg, mirrored);
 
   // Cut notes: two hot halves, or (SIMPLE, or nothing known of the cut) shards drifting a little toward the player and shrinking.
   static const float corner[8][3] = {{1, 1, 1}, {-1, 1, 1}, {1, -1, 1}, {-1, -1, 1}, {1, 1, -1}, {-1, 1, -1}, {1, -1, -1}, {-1, -1, -1}};
   const float grey3[3] = {0.5f, 0.5f, 0.5f}, dimGrey[3] = {0.45f, 0.45f, 0.45f};
   const float *shardColour[3] = {noteColour(0), noteColour(1), grey3};
   if (pal().mono) shardColour[hand(1)] = dimGrey;
-  if (s.effects)
+  if (s.effects && !mirrored)
     for (const Fx &f : *s.effects) {
       const float age = (float)(s.now - f.t);
       if (s.hotCuts && f.normal.x * f.normal.x + f.normal.y * f.normal.y + f.normal.z * f.normal.z > 0.5f) {
@@ -1800,10 +1849,10 @@ void drawActors(const Mat4 &vp, const Scene &s, const game::Config &cfg, const f
   const float power = (s.hdr ? 1.5f : 0.9f) * fxGain(0.5f, 1.3f);
   if (s.trails && s.sabers && !s.plainSabers)
     for (int c = 0; c < 2; c++) addTrail(g, s.trails[c], s.now, pal().glow[hand(c)], power);
-  if (s.effects)
+  if (s.effects && !mirrored)
     for (const Fx &f : *s.effects) {
       const float age = (float)(s.now - f.t);
-      if (age >= 0 && age < 0.45f && f.color < 2) addCutFlash(g, f, age, pal().glow[hand(f.color)], power, s.hotCuts ? 1.0f : 0.4f);  // SIMPLE cuts: fewer sparks too
+      if (age >= 0 && age < 0.45f && f.color < 2) addCutFlash(g, f, age, pal().glow[hand(f.color)], power, !s.sparks ? 0.0f : s.hotCuts ? 1.0f : 0.4f);  // SIMPLE cuts: fewer sparks too
     }
   g.flush();
 }
@@ -1854,7 +1903,7 @@ void drawStage(const Mat4 &vp, const Scene &s, const game::Config &cfg, const fl
   mirror(halfW - 0.07f);  // inside the light strips
   if (s.bg && s.bg3d) drawRings(flip, s, bg, false);
   drawLasers(flip, s);
-  drawActors(flip, s, cfg, bg);
+  drawActors(flip, s, cfg, bg, true);
   mirror(0);
 
   glNamedBufferSubData(gfx.fxVbo, 0, v.size() * 4, v.data());
@@ -1871,10 +1920,11 @@ void drawStage(const Mat4 &vp, const Scene &s, const game::Config &cfg, const fl
 // one view of the whole scene. caller clears and sets viewport/framebuffer. see file header for draw order and hazards.
 void draw(const Mat4 &vp, const Scene &s, const float bg[3]) {
   const game::Config cfg = s.session ? s.session->config() : game::Config();
-  if (s.bg) drawBackground(vp, s);
+  crowd = crowdAt(s);
   glEnable(GL_DEPTH_TEST);
   const bool stage = s.stage && s.session && !s.panel;  // not behind menus: tall panels reach below the floor
   if (stage) drawStage(vp, s, cfg, bg);
+  if (s.bg) drawBackground(vp, s);  // after the deck, and only round it: the fractal is the dearest thing in the frame
   if (s.bg && s.bg3d) drawRings(vp, s, bg);
   if (stage || (s.stage && s.panel && s.panel->preview)) drawLasers(vp, s);  // behind the Options panel too, to see what EFFECTS does
   Lines lines;
