@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 
+#define STBI_ASSERT(x) ((void)0)  // the default assert() puts this file's full path (the builder's home folder) in the release
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
