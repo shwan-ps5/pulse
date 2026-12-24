@@ -80,6 +80,9 @@ they burn away from the cut outward from 0.2 s and are gone at kSliceLife 0.5 s,
 Saber models (makeSabers, Options SABERS): CLASSIC (cylinders), SPIRE, HELIX, HEX = metal + spark (glowing hilt parts) in metres from the hand, blade
 stretched to the tip. Looks only: hit tests use base->tip. SaberPose::up (from the controller) turns the hilt with the wrist; rules ignore it.
 
+Hardware, 2026-12-23 (Pro, 13.60, 01.000.002): new looks work and please. Rate from "frame N submitted" (600 frames per line): 60 fps in the menus and calm parts, but 43-50 fps in busy parts of a
+song, and 50-55 in the menus, after options were changed (which ones is not logged). Next: log the options and slowest frame as Perihelion's main.cpp does, find the dear one, make it cheaper.
+
 ## persistent files
 `<STORAGE>` = `/download0/` console, `build/` desktop. settings.txt "paletteId swap bgMode area hands plainSabers hints seated stage blocks sabers hotcuts effects sparks"; seeds.txt "id seed"; scores.txt
 "id[~seed]:diff score acc combo plays [rating]"; blade-axis.txt; cache/*.pulse. Songs: `/mnt/usbN/songs`, `<STORAGE>songs` (user music) and `/app0/assets/songs` (shipped), all `**.mp3` (+ optional index.txt).

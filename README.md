@@ -17,11 +17,11 @@ https://github.com/user-attachments/assets/440491c6-80c6-482c-9823-6607f0f54336
 
 Some videos to give you an idea of how it looks / plays. The music in them is "Neon Run", an original track synthesised by a script in this repo (`tools/makedemo.py`), so there is no copyrighted music in the footage. In the second clip the soundtrack was added afterwards, so it does not follow the cuts exactly.
 
-Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another way to mount native app folders). The headset code has offsets for firmware 5.50 to 13.60, but only 13.60 has been tested with Pulse, so please report how it goes on other firmware (the log names the offset table it used). Other firmware falls back to a flat view on the TV.
+Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another way to mount native app folders). The headset code has offsets for firmware 5.50 to 13.60, but **only 13.60 on a PS5 Pro has been tested with Pulse**. If you have another firmware or a standard PS5, please [say how it goes](https://github.com/shwan-ps5/pulse/issues), working or not, with your firmware and console. Other firmware falls back to a flat view on the TV.
 
 ## Install
 
-The latest beta is on the [Releases page](https://github.com/shwan-ps5/pulse/releases): download `Pulse-01.000.001.zip` (check it against the SHA-256 in the release notes). It is a beta: tested on one PS5 with a PS VR2, so reports from other setups are welcome. Or build the zip yourself with `bash ps5/release.sh` (see Building).
+The latest beta is on the [Releases page](https://github.com/shwan-ps5/pulse/releases): download `Pulse-01.000.002.zip` (check it against the SHA-256 in the release notes). It is a beta: tested on one PS5 with a PS VR2, so reports from other setups are welcome. Or build the zip yourself with `bash ps5/release.sh` (see Building).
 
 1. Install Pulse from ProsperoStore, or copy the `PPSA99993` folder from the release zip to `/data/homebrew/PPSA99993` on internal storage. A USB or extended drive works too (for example `/mnt/usb0/PPSA99993`).
 2. Start the jailbreak and mount it as usual, then launch Pulse from the home screen.
