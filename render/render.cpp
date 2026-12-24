@@ -222,29 +222,24 @@ out vec4 o;
 uniform float deck, halfW, phase, mono;
 uniform float ringK, over, strips;  // Options EFFECTS (fxLow, fxOver): rings and spokes, saturation past 8, the deck's edge lights
 uniform float t, E, bass, mid, high, beat, hue, fracW, quality, geo;
-uniform int sides;
+uniform int sides, layers;
+uniform vec4 ringAt[12];  // per ring: turn, radius, line strength. the same for every pixel, so worked out once in skyUniforms (12 of them per pixel cost 13 ms of a frame)
+uniform vec3 ringCol[12];
 vec3 pal(float h) { return pow(0.5 + 0.5 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67))), vec3(1.6)); }
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
-float ngon(vec2 p, float n, float r) {
-  float a = atan(p.x, p.y) + 3.14159265, s = 6.2831853 / n;
-  return cos(floor(0.5 + a / s) * s - a) * length(p) - r;
-}
 void main() {
   vec3 d = normalize(dir);
   // brushed metal: the mirror image wavers a little, more across than along
   if (deck > 0.5) d.xy += vec2(0.003 * sin(wp.z * 6.0 + 2.0 * sin(wp.x * 3.0)), 0.0015 * sin(wp.z * 17.0));
   vec2 p = d.xy / max(-d.z, 0.3);
   vec3 col = vec3(0.008, 0.01, 0.022) + pal(hue) * 0.03 * (0.4 + E);
-  int layers = geo > 0.5 ? 3 + int(E * 9.0) : 0;
-  float speed = 0.05 + 0.16 * E;
-  for (int i = 0; i < 12; i++) {
-    if (i >= layers) break;
-    float f = fract(t * speed + float(i) / float(layers));
-    float r = 0.03 * exp(f * 5.0) * (1.0 + 0.1 * beat * bass);
-    vec2 q = rot(p, f * 1.1 + t * 0.12 * (0.4 + E) + float(i) * 0.55);
-    float g = (0.005 + 0.012 * r) / (abs(ngon(q, float(sides), r)) + 0.004);
-    float fade = smoothstep(0.0, 0.18, f) * (1.0 - smoothstep(0.78, 1.0, f));
-    col += pal(hue + 0.06 * float(i) + 0.15 * f) * g * fade * (0.2 + 0.7 * E + 0.4 * beat * bass) * ringK;
+  if (layers > 0) {
+    // a polygon's distance: the angle within one side. turning the ring only shifts the angle, so one atan serves them all
+    float turns = (atan(p.x, p.y) + 3.14159265) * float(sides) / 6.2831853, side = 6.2831853 / float(sides), len = length(p);
+    for (int i = 0; i < layers; i++) {
+      float u = turns - ringAt[i].x;
+      col += ringCol[i] * (ringAt[i].z / (abs(cos((u - floor(u + 0.5)) * side) * len - ringAt[i].y) + 0.004));
+    }
   }
   float spokes = smoothstep(0.35, 0.8, E) * geo * ringK;
   if (spokes > 0.0) {
@@ -408,7 +403,7 @@ struct SaberMesh {
 constexpr int kSaberModels = 3;
 SaberMesh saberMeshes[kSaberModels];
 
-constexpr size_t kTextBytes = 1 << 20, kFxBytes = 1 << 20;
+constexpr size_t kTextBytes = 1 << 20, kFxBytes = 2 << 20;
 
 // vertex layout shared by meshes: location 0 pos(vec3), 1 normal/colour(vec3), stride 24 bytes, one buffer.
 void attribs(unsigned vao, unsigned vbo) {
@@ -1427,6 +1422,21 @@ void skyUniforms(unsigned prog, const Mat4 &vp, const Scene &s, const Mood &m, f
   f("t", m.time), f("E", m.E), f("bass", m.bass), f("mid", m.mid), f("high", m.high), f("beat", m.beat), f("hue", m.hue), f("fracW", fractal),
       f("quality", (float)s.bg), f("geo", s.bg && !s.bg3d && fxLevel ? 1.0f : 0.0f), f("ringK", fxLow()), f("over", fxOverLit());
   glUniform1i(glGetUniformLocation(prog, "sides"), m.sides);
+  // FLAT's rings, flying out of the middle
+  const int layers = s.bg && !s.bg3d && fxLevel ? std::min(12, 3 + (int)(m.E * 9.0f)) : 0;
+  glUniform1i(glGetUniformLocation(prog, "layers"), layers);
+  if (!layers) return;
+  float at[12][4] = {}, col[12][3] = {};
+  auto step01 = [](float a, float b, float x) { x = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return x * x * (3 - 2 * x); };
+  for (int i = 0; i < layers; i++) {
+    const float x = m.time * (0.05f + 0.16f * m.E) + (float)i / layers, k = x - std::floor(x), rad = 0.03f * std::exp(k * 5) * (1 + 0.1f * m.beat * m.bass);
+    const float turn = k * 1.1f + m.time * 0.12f * (0.4f + m.E) + i * 0.55f;
+    at[i][0] = std::fmod(turn * m.sides / 6.2831853f, 1.0f), at[i][1] = rad, at[i][2] = 0.005f + 0.012f * rad;
+    const float gain = step01(0, 0.18f, k) * (1 - step01(0.78f, 1, k)) * (0.2f + 0.7f * m.E + 0.4f * m.beat * m.bass) * fxLow();
+    for (int c = 0; c < 3; c++) col[i][c] = std::pow(0.5f + 0.5f * std::cos(6.2831853f * (m.hue + 0.06f * i + 0.15f * k + (c == 1 ? 0.33f : c == 2 ? 0.67f : 0))), 1.6f) * gain;
+  }
+  glUniform4fv(glGetUniformLocation(prog, "ringAt"), layers, at[0]);
+  glUniform3fv(glGetUniformLocation(prog, "ringCol"), layers, col[0]);
 }
 
 // how strongly the fractal shows: rises with energy and level.
@@ -1454,7 +1464,7 @@ void drawBackground(const Mat4 &vp, const Scene &s) {
 
 // The same neon rings as real geometry: polygon outlines in the scene that fly toward the player, around the
 // play area, so in the headset they pass by with proper depth.
-void drawRings(const Mat4 &vp, const Scene &s, const float bg[3], bool glow = true) {
+void drawRings(const Mat4 &vp, const Scene &s, bool glow = true) {
   if (!fxLevel) return;
   const Mood m = moodAt(s);
   const int layers = 3 + (int)(m.E * 9.0f);
@@ -1492,16 +1502,37 @@ void drawRings(const Mat4 &vp, const Scene &s, const float bg[3], bool glow = tr
       }
     }
   }
+  // ! one draw for them all. an edge at a time (two draws each, some hundreds a frame) cost 20 ms on the PS5, whose driver is slow per draw,
+  // and nothing on a PC (measured by the self-test, 2026-12-24).
+  std::vector<float> v;
+  v.reserve(edges.size() * 36 * 6 * 2);
+  auto boxes = [&](float thick, float bright) {
+    static const int face[6][4] = {{0, 1, 3, 2}, {5, 4, 6, 7}, {4, 0, 2, 6}, {1, 5, 7, 3}, {2, 3, 7, 6}, {4, 5, 1, 0}};  // corner bits: x, y, z
+    for (const Edge &e : edges) {
+      const float *q = e.model.m;
+      float p[8][3];
+      for (int i = 0; i < 8; i++)
+        for (int k = 0; k < 3; k++) p[i][k] = q[12 + k] + q[k] * (i & 1 ? 0.5f : -0.5f) + thick * (q[4 + k] * (i & 2 ? 0.5f : -0.5f) + q[8 + k] * (i & 4 ? 0.5f : -0.5f));
+      for (const auto &f : face)
+        for (int i : {0, 1, 2, 0, 2, 3}) v.insert(v.end(), {p[f[i]][0], p[f[i]][1], p[f[i]][2], e.colour[0] * bright, e.colour[1] * bright, e.colour[2] * bright});
+    }
+  };
+  edges.resize(std::min(edges.size(), kFxBytes / (36 * 24 * 2)));
+  if (edges.empty()) return;
+  boxes(0.05f, 1);
+  if (glow) boxes(0.2f, 0.3f);
+  const int each = (int)edges.size() * 36;
+  glNamedBufferSubData(gfx.fxVbo, 0, v.size() * 4, v.data());
+  glUseProgram(gfx.line);
+  glUniformMatrix4fv(gfx.lineVp, 1, GL_FALSE, vp.m);
+  glBindVertexArray(gfx.fxVao);
   glEnable(GL_DEPTH_TEST);
-  for (const Edge &e : edges) solid(vp, e.model * scale(1, 0.05f, 0.05f), gfx.cubeVao, 36, e.colour, 0.0f, 0.0f, bg);
+  glDrawArrays(GL_TRIANGLES, 0, each);
   if (!glow) return;
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE);
   glDepthMask(GL_FALSE);
-  for (const Edge &e : edges) {
-    const float g[3] = {e.colour[0] * 0.3f, e.colour[1] * 0.3f, e.colour[2] * 0.3f};
-    solid(vp, e.model * scale(1, 0.2f, 0.2f), gfx.cubeVao, 36, g, 0.0f, 0.0f, bg);
-  }
+  glDrawArrays(GL_TRIANGLES, each, each);
   glDepthMask(GL_TRUE);
   glDisable(GL_BLEND);
 }
@@ -1901,7 +1932,7 @@ void drawStage(const Mat4 &vp, const Scene &s, const game::Config &cfg, const fl
     glProgramUniform4f(gfx.line, gfx.lineMir, eye.x, eye.y, eye.z, w);
   };
   mirror(halfW - 0.07f);  // inside the light strips
-  if (s.bg && s.bg3d) drawRings(flip, s, bg, false);
+  if (s.bg && s.bg3d) drawRings(flip, s, false);
   drawLasers(flip, s);
   drawActors(flip, s, cfg, bg, true);
   mirror(0);
@@ -1925,7 +1956,7 @@ void draw(const Mat4 &vp, const Scene &s, const float bg[3]) {
   const bool stage = s.stage && s.session && !s.panel;  // not behind menus: tall panels reach below the floor
   if (stage) drawStage(vp, s, cfg, bg);
   if (s.bg) drawBackground(vp, s);  // after the deck, and only round it: the fractal is the dearest thing in the frame
-  if (s.bg && s.bg3d) drawRings(vp, s, bg);
+  if (s.bg && s.bg3d) drawRings(vp, s);
   if (stage || (s.stage && s.panel && s.panel->preview)) drawLasers(vp, s);  // behind the Options panel too, to see what EFFECTS does
   Lines lines;
   const float dim[3] = {0.18f, 0.2f, 0.28f}, bright[3] = {0.55f, 0.6f, 0.8f}, bar4[3] = {0.9f, 0.9f, 1.0f};

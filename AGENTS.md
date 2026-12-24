@@ -80,8 +80,11 @@ they burn away from the cut outward from 0.2 s and are gone at kSliceLife 0.5 s,
 Saber models (makeSabers, Options SABERS): CLASSIC (cylinders), SPIRE, HELIX, HEX = metal + spark (glowing hilt parts) in metres from the hand, blade
 stretched to the tip. Looks only: hit tests use base->tip. SaberPose::up (from the controller) turns the hilt with the wrist; rules ignore it.
 
-Hardware, 2026-12-23 (Pro, 13.60, 01.000.002): new looks work and please. Rate from "frame N submitted" (600 frames per line): 60 fps in the menus and calm parts, but 43-50 fps in busy parts of a
-song, and 50-55 in the menus, after options were changed (which ones is not logged). Next: log the options and slowest frame as Perihelion's main.cpp does, find the dear one, make it cheaper.
+Frame time on the headset (Pro, 13.60, 2026-12-24, busy 12 s on Hard, mean/slowest ms of 16.7): new player's settings 9.5/12, FLAT 12/13.5, 3D 12/14, STAGE 13.5/16, EFFECTS 10 9.6/11.5,
+FLAT + all 17/20, 3D + all 16/20 (60 fps, none missed, no headroom), 3D + all at EFFECTS 5 14.5/16.5. Standard PS5: unmeasured.
+! the PS5 driver is slow per DRAW CALL (3D rings as some hundreds of solid() calls: 27 ms, 36 fps; one batched draw: 12 ms), the PC is slow per PIXEL. never judge a cost on the PC alone.
+Measure: the log's "perf:" line (every 5 s: fps, slowest, missed, every look that is on). Self-test (dev builds): a file bench.txt in assets/ makes the title play nine sets of looks
+silently and quit; any button spoils it; DELETE the file afterwards or every start is a test.
 
 ## persistent files
 `<STORAGE>` = `/download0/` console, `build/` desktop. settings.txt "paletteId swap bgMode area hands plainSabers hints seated stage blocks sabers hotcuts effects sparks"; seeds.txt "id seed"; scores.txt

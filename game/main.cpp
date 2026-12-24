@@ -54,8 +54,10 @@
 
 #ifdef PLATFORM_PS5
 #define STORAGE "/download0/"
+#define ASSETS "/app0/assets/"
 #else
 #define STORAGE "build/"
+#define ASSETS "build/"
 #endif
 
 namespace {
@@ -83,6 +85,7 @@ std::vector<Voice> voices;
 
 // audio callback (audio thread): song samples + any live hit clicks into `out` (interleaved stereo float). advances playPos.
 // !: must not block or allocate heavily: uses try_lock and skips a block rather than waiting.
+bool muted = false;  // the self-test makes no sound
 void fill(float *out, int frames) {
   std::memset(out, 0, sizeof(float) * 2 * frames);
   if (!playing) return;
@@ -113,6 +116,7 @@ void fill(float *out, int frames) {
       else v++;
     }
   }
+  if (muted) std::memset(out, 0, sizeof(float) * 2 * frames);
   playPos = pos + frames;
 }
 
@@ -924,6 +928,62 @@ void report(double now) {
                 st.multiplier, st.energy * 100, st.hits, st.misses, st.badCuts, session->maxScore() ? 100.0 * st.score / session->maxScore() : 0.0);
 }
 
+// every 5 s in the headset: how the frames went and what was switched on, so a slow stretch names its cause. U: ms, budget 16.7.
+// mean/slowest: from the start of our work to the GPU being done. missed: 60 Hz slots with no new frame (the headset repeated an old one).
+struct FrameLog {
+  double since = 0, busy = 0, worst = 0, gap = 0, last = 0;
+  int frames = 0, over = 0, missed = 0;
+  void add(double t0, double t1) {
+    if (!since) since = t0;
+    if (t0 < since) return;
+    const double ms = (t1 - t0) * 1000;
+    busy += ms, worst = std::max(worst, ms), over += ms > 1000 / 60.0;
+    if (last && t0 - last > 0.025) missed += (int)((t0 - last) * 60 + 0.5) - 1, gap = std::max(gap, (t0 - last) * 1000);
+    last = t0, frames++;
+    if (t1 - since < 5) return;
+    platform::log("perf: %.1f fps, mean %.1f ms, slowest %.1f, over budget %d of %d, missed %d, longest gap %.0f ms | %s | background %s, stage %d, effects %d, blocks %s, sabers %s, glow %d, cuts %s, sparks %d",
+                  frames / (t1 - since), busy / frames, worst, over, frames, missed, gap, screen == Screen::Playing ? kDiffNames[diff] : "menu", kBgNames[bgMode], stageFx, fxLevel,
+                  render::blocksName(blockModel), render::sabersName(saberModel), !plainSabers, hotCuts ? "hot" : "simple", sparks);
+    since = t1, busy = worst = gap = 0, frames = over = missed = 0;
+  }
+} frameLog;
+
+#ifndef PULSE_RELEASE
+// the self-test, in dev builds only, when bench.txt lies beside the songs: the demo's bot plays the same busy 12 s with each set of looks, silently;
+// FrameLog tells how each went; then the title quits. nothing is saved. ref: AGENTS.md "self-test".
+struct Bench {
+  struct Look { const char *name; int bg, stage, fx, hot, spark; };
+  static constexpr Look looks[] = {{"as a new player gets it", 0, 0, 8, 1, 1}, {"flat", 1, 0, 8, 1, 1}, {"3D", 2, 0, 8, 1, 1}, {"stage", 0, 1, 8, 1, 1}, {"effects 10", 0, 0, 10, 1, 1},
+                                   {"simple cuts, no sparks", 0, 0, 8, 0, 0}, {"flat, all", 1, 1, 10, 1, 1}, {"3D, all", 2, 1, 10, 1, 1}, {"3D, all, effects 5", 2, 1, 5, 1, 1}};
+  int at = -2;  // -2: not asked yet, -1: loading, then the look being shown
+  double until = 0;
+  void tick(bool vrOn) {
+    const double t = platform::seconds();
+    if (at == -2) {
+      FILE *f = std::fopen(ASSETS "bench.txt", "r");
+      if (!f) { at = 99; return; }
+      std::fclose(f), at = -1, muted = true, until = t + 6;  // the headset settles
+      platform::log("bench: started, headset %s", vrOn ? "on" : "off");
+    }
+    if (at == 99 || t < until) return;
+    if (at == -1) {
+      size_t k = 0;
+      while (k < songs.size() && songs[k].path.find("Neon Run") == std::string::npos) k++;
+      diff = 2, demoRun = true;
+      if (k == songs.size() || !playSong(songs[k])) { platform::log("bench: no demo song"), at = 99, quitRequested = true; return; }
+    }
+    if (++at >= (int)std::size(looks)) { platform::log("bench: done"), at = 99, quitRequested = true; return; }
+    const Look &l = looks[at];
+    bgMode = l.bg, stageFx = l.stage, fxLevel = l.fx, hotCuts = l.hot, sparks = l.spark;
+    render::setEffects(fxLevel);
+    startSong();
+    playPos = 38L * audio::kRate, session->restart(38);
+    screen = Screen::Playing, autoplay = true, until = platform::seconds() + 12.5;
+    frameLog = FrameLog(), frameLog.since = platform::seconds() + 1.5;  // two lines of 5 s, after a moment to settle
+    platform::log("bench: %s", l.name);
+  }
+} bench;
+#endif
 
 }  // namespace
 
@@ -1061,7 +1121,9 @@ int main(int argc, char **argv) {
     refreshPanel();
     vr::Frame f;
     if (vrOn && vr::begin(f)) {  // --vr --shot: both eyes as the headset gets them (no bloom), side by side
-      drawEyes(f, at);
+      double best = 1e9;
+      for (int k = 0; k < 40; k++) { glFinish(); const double a = platform::seconds(); drawEyes(f, at), glFinish(); best = std::min(best, platform::seconds() - a); }
+      platform::log("perf: both eyes %.2f ms", best * 1000);
       return writePpm(shotPath, vr_eyes::eye() * 2, vr_eyes::eye()) ? 0 : 1;
     }
     drawFlat(at);
@@ -1072,9 +1134,13 @@ int main(int argc, char **argv) {
   uint32_t last = 0;
   double lastNow = -1e9, nextReport = 0;
   while (platform::poll() && !quitRequested) {
+#ifndef PULSE_RELEASE
+    bench.tick(vrOn);  // before `now`: it sets the song clock
+#endif
     const double now = playPos / (double)audio::kRate;
     vr::Frame f;
     const bool frame = vrOn && vr::begin(f);
+    const double frameStart = platform::seconds();
     const bool inSong = screen == Screen::Playing;
     if (vrOn) vr::vibrate(inSong && !paused && platform::seconds() < headUntil ? headLevel : 0.0f);
     // The bot's hands (the simulated headset follows them, so the hand-to-saber path is the one tested).
@@ -1270,6 +1336,7 @@ int main(int argc, char **argv) {
       drawEyes(f, now);
       glFinish();
       vr_eyes::fill(f.buffer);
+      frameLog.add(frameStart, platform::seconds());
       vr::submit();
     }
 #ifdef PLATFORM_PS5
