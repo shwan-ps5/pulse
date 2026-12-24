@@ -4,9 +4,9 @@ A Beat Saber-style rhythm game for the jailbroken PS5 with PS VR2 and Sense cont
 analyses the song (tempo, beats, build-ups and drops) and cuts Easy, Medium, Hard and Extreme note maps from it,
 on the console, in a few seconds. The neon backgrounds and bloom follow the music.
 
-[![Pulse in play: click for the trailer with sound](docs/media/pulse-play.webp)](docs/media/pulse-trailer.mp4)
+[![Pulse in play: click to download the trailer with sound](docs/media/pulse-play.webp)](https://github.com/shwan-ps5/pulse/raw/main/docs/media/pulse-trailer.mp4)
 
-**[Watch the 30 second trailer, with sound](docs/media/pulse-trailer.mp4)**: one song, a new look every two bars. The music is "Neon Run", which comes with the game and is made by a script in this repo (`tools/makedemo.py`).
+**[Download the 30 second trailer, with sound (9 MB)](https://github.com/shwan-ps5/pulse/raw/main/docs/media/pulse-trailer.mp4)**: one song, a new look every two bars. The music is "Neon Run", which comes with the game and is made by a script in this repo (`tools/makedemo.py`).
 
 | | |
 |---|---|
