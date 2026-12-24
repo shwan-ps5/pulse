@@ -4,6 +4,35 @@ A Beat Saber-style rhythm game for the jailbroken PS5 with PS VR2 and Sense cont
 analyses the song (tempo, beats, build-ups and drops) and cuts Easy, Medium, Hard and Extreme note maps from it,
 on the console, in a few seconds. The neon backgrounds and bloom follow the music.
 
+[![Pulse in play: click for the trailer with sound](docs/media/pulse-play.webp)](docs/media/pulse-trailer.mp4)
+
+**[Watch the 30 second trailer, with sound](docs/media/pulse-trailer.mp4)**: one song, a new look every two bars. The music is "Neon Run", which comes with the game and is made by a script in this repo (`tools/makedemo.py`).
+
+| | |
+|---|---|
+| ![Everything on: lasers, stage and sparks](docs/media/play-everything-on.jpg) | ![Disc blocks in orange and blue](docs/media/play-discs.jpg) |
+| ![Facet blocks and Helix sabers](docs/media/play-facets.jpg) | ![High contrast colours](docs/media/play-high-contrast.jpg) |
+
+## Make it yours
+
+Three kinds of blocks, or a mix that changes with the song:
+
+![Classic, Discs and Facets blocks](docs/media/blocks.jpg)
+
+Four pairs of sabers:
+
+![Classic, Spire, Helix and Hex sabers](docs/media/sabers.jpg)
+
+- **Cuts**: a hot slice that burns through the block, or simple shards. Sparks on or off
+- **Background**: off, flat or 3D, with an optional stage with lasers and reflections
+- **Effects**: one slider from 0 (calm) to 10 (everything)
+- **Colours**: several sets, with colour-blind and high-contrast ones
+
+It is all on Options > Visuals. The pictures and the trailer above are from the TV view, which has more glow than the headset.
+
+<details>
+<summary>Earlier footage and headset pictures (October, before the new blocks and sabers)</summary>
+
 | | |
 |---|---|
 | ![Arrow blocks on Hard, glowing sabers](docs/media/pulse-cut-arrows.jpg) | ![Fractal background with a triangle of rings](docs/media/pulse-fractal-triangle.jpg) |
@@ -16,6 +45,8 @@ https://github.com/user-attachments/assets/8df9ad8c-bab9-4f40-aa5a-029f4efdc64f
 https://github.com/user-attachments/assets/440491c6-80c6-482c-9823-6607f0f54336
 
 Some videos to give you an idea of how it looks / plays. The music in them is "Neon Run", an original track synthesised by a script in this repo (`tools/makedemo.py`), so there is no copyrighted music in the footage. In the second clip the soundtrack was added afterwards, so it does not follow the cuts exactly.
+
+</details>
 
 Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another way to mount native app folders). The headset code has offsets for firmware 5.50 to 13.60, but **only 13.60 on a PS5 Pro has been tested with Pulse**. If you have another firmware or a standard PS5, please [say how it goes](https://github.com/shwan-ps5/pulse/issues), working or not, with your firmware and console. Other firmware falls back to a flat view on the TV.
 

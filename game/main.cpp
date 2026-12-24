@@ -994,7 +994,9 @@ int main(int argc, char **argv) {
   bool wantVr = false, mouse = false, forceBot = false;
   const char *mp3Path = nullptr, *mapPath = nullptr, *shotPath = nullptr, *videoPath = nullptr, *screenName = nullptr;
   double shotAt = 0;
-  int shotPalette = -1;
+  double trailerAt = -1, trailerFor = 0;  // --video with --trailer START SECONDS: that part of the song, a new set of looks every two bars
+  int lookIs[6] = {-1};  // --look PALETTE BACKGROUND STAGE BLOCKS SABERS EFFECTS, for pictures
+  int shotPalette = -1, winW = 1280, winH = 720;
   std::vector<std::string> dirs;
 #ifdef PLATFORM_PS5
   wantVr = true;
@@ -1010,6 +1012,9 @@ int main(int argc, char **argv) {
     else if (!std::strcmp(argv[i], "--mouse")) mouse = true;
     else if (!std::strcmp(argv[i], "--bot")) forceBot = true;
     else if (!std::strcmp(argv[i], "--video") && i + 1 < argc) videoPath = argv[++i];
+    else if (!std::strcmp(argv[i], "--trailer") && i + 2 < argc) trailerAt = std::atof(argv[i + 1]), trailerFor = std::atof(argv[i + 2]), i += 2;
+    else if (!std::strcmp(argv[i], "--look") && i + 6 < argc) { for (int &v : lookIs) v = std::atoi(argv[++i]); }
+    else if (!std::strcmp(argv[i], "--size") && i + 2 < argc) winW = std::atoi(argv[i + 1]), winH = std::atoi(argv[i + 2]), i += 2;
     else if (!std::strcmp(argv[i], "--shot") && i + 2 < argc) shotAt = std::atof(argv[i + 1]), shotPath = argv[i + 2], i += 2;
     else if (!mp3Path) mp3Path = argv[i];
     else mapPath = argv[i];
@@ -1019,10 +1024,11 @@ int main(int argc, char **argv) {
     if (const char *home = std::getenv("HOME")) dirs.push_back(std::string(home) + "/Music");
   }
 #endif
-  if (!platform::init("Pulse", 1280, 720, false)) return 1;
+  if (!platform::init("Pulse", winW, winH, false)) return 1;
   render::init();
   loadBladeAxis();
   loadSettings();
+  if (lookIs[0] >= 0) paletteId = lookIs[0], bgMode = lookIs[1], stageFx = lookIs[2], blockModel = lookIs[3], saberModel = lookIs[4], fxLevel = lookIs[5], render::setPalette(paletteId, false), render::setBlocks(blockModel), render::setSabers(saberModel), render::setEffects(fxLevel);
   if (shotPalette >= 0) paletteId = shotPalette, render::setPalette(paletteId, paletteSwap);
   scores::init(shotPath || videoPath ? STORAGE "scores-test.txt" : STORAGE "scores.txt");
   songs = library::scan(dirs);
@@ -1073,15 +1079,22 @@ int main(int argc, char **argv) {
     const int w = platform::width(), h = platform::height();
     char cmd[2048];
     std::snprintf(cmd, sizeof cmd,
-                  "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r 60 -i - -itsoffset %g -i '%s' -vf 'vflip,crop=trunc(iw/2)*2:trunc(ih/2)*2' -c:v libx264 -preset fast -crf 18 "
+                  "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r 60 -i - %s %g -i '%s' -vf 'vflip,crop=trunc(iw/2)*2:trunc(ih/2)*2' -c:v libx264 -preset fast -crf 18 "
                   "-pix_fmt yuv420p -c:a aac -b:a 192k -shortest '%s'",
-                  w, h, kLeadIn, mp3Path ? mp3Path : songs[0].path.c_str(), videoPath);
+                  w, h, trailerAt >= 0 ? "-ss" : "-itsoffset", trailerAt >= 0 ? trailerAt : kLeadIn, mp3Path ? mp3Path : songs[0].path.c_str(), videoPath);
     FILE *ff = popen(cmd, "w");
     if (!ff) return 1;
     std::vector<unsigned char> px((size_t)w * h * 3);
-    const double end = track.frames() / (double)audio::kRate;
+    const double end = trailerAt >= 0 ? trailerAt + trailerFor : track.frames() / (double)audio::kRate;
     double sim = -kLeadIn;
+    struct Look { int palette, bg, stage, blocks, sabers, fx; };
+    static const Look looks[] = {{0, 1, 0, 0, 0, 4}, {1, 1, 1, 1, 2, 7}, {2, 2, 0, 2, 1, 8}, {0, 2, 1, 3, 3, 10}, {3, 1, 1, 2, 2, 8}, {1, 2, 1, 1, 1, 10}, {2, 2, 0, 0, 3, 8}, {0, 2, 1, 2, 2, 10}};
     for (double t = -kLeadIn; t < end; t += 1.0 / 60) {
+      if (trailerAt >= 0 && t >= trailerAt) {
+        const Look &l = looks[(int)((t - trailerAt) / (480 / song.bpm)) % 8];
+        paletteId = l.palette, bgMode = l.bg, stageFx = l.stage, blockModel = l.blocks, saberModel = l.sabers, fxLevel = l.fx, hotCuts = sparks = true, plainSabers = false;
+        render::setPalette(paletteId, false), render::setBlocks(blockModel), render::setSabers(saberModel), render::setEffects(fxLevel);
+      }
       for (; sim <= t; sim += 1.0 / 120) {
         for (int c = 0; c < 2; c++) sabers[c] = bot->pose(c, sim);
         pushTrails(sim);
@@ -1089,6 +1102,7 @@ int main(int argc, char **argv) {
         for (const game::Event &e : session->takeEvents())
           if (e.kind == game::Event::Hit || e.kind == game::Event::BadCut) effects.push_back(cutFx(e, sim));
       }
+      if (t < trailerAt) continue;
       refreshPanel();
       drawFlat(t);
       glPixelStorei(GL_PACK_ALIGNMENT, 1);

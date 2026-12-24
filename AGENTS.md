@@ -10,6 +10,7 @@ pre/post/inv = precondition/postcondition/invariant. U: units. CS: coordinate sp
 
 ## commands
 - desktop game: `make play` (or `./build/game [--songs DIR] [--diff easy|medium|hard|extreme] [--bot] [--screen title|select|options|visuals|help|help2|results] [--shot SECONDS out.ppm] [song.mp3 map.pulse]`)
+- trailer and pictures: `--video out.mp4 --trailer START SECONDS [--size W H] --diff hard song.mp3 map.pulse` (a new look every two bars), `--look PALETTE BACKGROUND STAGE BLOCKS SABERS EFFECTS` with --shot.
 - tests: `make test` = tests/game_test.cpp (rules, ranks, mapper) + tests/support_test.cpp (tempo, ID3/title tidying, scores file, mp3 decode, library scan/index/cache). must pass before any push. add a CHECK when you change a rule.
 - map tool: `make build/pulse-map && ./build/pulse-map song.mp3 -o dir`; viewer: `make view`.
 - console dev build: `bash ps5/build.sh` -> `build/ps5/dist/PPSA99993` (+ live log to the PC via tools/logsrv.py, UDP 9023).
