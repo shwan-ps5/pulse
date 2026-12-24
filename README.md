@@ -6,7 +6,7 @@ on the console, in a few seconds. The neon backgrounds and bloom follow the musi
 
 [![Pulse in play: click to download the trailer with sound](docs/media/pulse-play.webp)](https://github.com/shwan-ps5/pulse/raw/main/docs/media/pulse-trailer.mp4)
 
-**[Download the 30 second trailer, with sound (9 MB)](https://github.com/shwan-ps5/pulse/raw/main/docs/media/pulse-trailer.mp4)**: one song, a new look every two bars. The music is "Neon Run", which comes with the game and is made by a script in this repo (`tools/makedemo.py`).
+**[Full HD trailer, with sound (65 MB)](https://github.com/shwan-ps5/pulse/releases/download/01.000.003/pulse-trailer-1080p.mp4)**. [Smaller version (9 MB)](https://github.com/shwan-ps5/pulse/raw/main/docs/media/pulse-trailer.mp4). One song, a new look every two bars. The music is "Neon Run", which comes with the game and is made by a script in this repo (`tools/makedemo.py`).
 
 | | |
 |---|---|
