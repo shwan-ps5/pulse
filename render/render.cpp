@@ -1468,7 +1468,7 @@ void drawRings(const Mat4 &vp, const Scene &s, bool glow = true) {
   if (!fxLevel) return;
   const Mood m = moodAt(s);
   const int layers = 3 + (int)(m.E * 9.0f);
-  const float speed = 5.0f + 15.0f * m.E, span = 73.0f, zMax = std::min(1.0f, s.maxZ - 0.3f);
+  const float speed = 5.0f + 15.0f * m.E, span = 73.0f, zMax = std::min(1.0f, s.maxZ - 1.2f);  // gone 1.5 m before the head: nothing big passes the face
   struct Edge {
     Mat4 model;
     float colour[3];
@@ -1478,7 +1478,7 @@ void drawRings(const Mat4 &vp, const Scene &s, bool glow = true) {
     const float f = (float)std::fmod(m.time * speed / span + (float)i / layers + 10.0, 1.0);
     const float z = -70.0f + span * f;
     if (z > zMax) continue;
-    const float fade = smooth01(0.0f, 0.12f, f) * (1.0f - smooth01(0.85f, 1.0f, f));
+    const float fade = smooth01(0.0f, 0.12f, f) * (1.0f - smooth01(zMax - 9.0f, zMax, z));  // dark by zMax: looking sideways, one that stopped while lit was seen to pop
     const float k = fxGain(0, 1.4f) * fade * (0.35f + 0.65f * m.E + 0.35f * m.beat * m.bass);
     const float h = m.hue + 0.06f * i + 0.15f * f;
     float c[3];
@@ -1565,7 +1565,7 @@ void drawLasers(const Mat4 &vp, const Scene &s) {
       auto at = [&](float u) { return game::Vec3{from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, from.z + (to.z - from.z) * u}; };
       auto bright = [&](float u) {
         const float front = on ? (u - m.phase * 1.3f) * 5 : 9;
-        return power * (cross ? 1 - 0.6f * crowd : 1) * level * smooth01(0.0f, 0.25f, u) * (0.45f + 0.9f * std::exp(-front * front));
+        return power * (cross ? 1 - 0.6f * crowd : 1) * level * smooth01(0.0f, 0.25f, u) * (1 - smooth01(0.80f, 0.98f, u)) * (0.45f + 0.9f * std::exp(-front * front));
       };
       for (int k = 0; k < kPieces; k++) {
         const float u0 = along(k), u1 = along(k + 1);

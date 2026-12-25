@@ -52,7 +52,7 @@ Title ID `PPSA99993`. Needs a jailbroken PS5 running ShadowMountPlus (or another
 
 ## Install
 
-The latest beta is on the [Releases page](https://github.com/shwan-ps5/pulse/releases): download `Pulse-01.000.003.zip` (check it against the SHA-256 in the release notes). It is a beta: tested on one PS5 with a PS VR2, so reports from other setups are welcome. Or build the zip yourself with `bash ps5/release.sh` (see Building).
+The latest beta is on the [Releases page](https://github.com/shwan-ps5/pulse/releases): download `Pulse-01.000.004.zip` (check it against the SHA-256 in the release notes). It is a beta: tested on one PS5 with a PS VR2, so reports from other setups are welcome. Or build the zip yourself with `bash ps5/release.sh` (see Building).
 
 1. Install Pulse from ProsperoStore, or copy the `PPSA99993` folder from the release zip to `/data/homebrew/PPSA99993` on internal storage. A USB or extended drive works too (for example `/mnt/usb0/PPSA99993`).
 2. Start the jailbreak and mount it as usual, then launch Pulse from the home screen.

@@ -859,6 +859,9 @@ void drawEyes(const vr::Frame &f, double now) {
     toScene(f.eye[e].pos, p);
     quatToScene(f.eye[e].quat, q);
     glViewport(e * eye, 0, eye, eye);
+    // ! the console's GL does not cut at the viewport's edge: without this, whatever crosses the edge of one eye's view goes on into the other
+    // eye's half (ps5-opengl 1.0.4: a guard band of 16k pixels and the framebuffer's own size as scissor).
+    glEnable(GL_SCISSOR_TEST), glScissor(e * eye, 0, eye, eye);
     // Cull against where THIS eye really is: a player who steps or leans toward the field (small play areas bring the blocks closer)
     // would otherwise have blocks and shards cross the eye plane, where GL does not clip and the triangles vanish.
     sc.maxZ = p[2] - 0.3f;
@@ -888,6 +891,7 @@ void drawEyes(const vr::Frame &f, double now) {
       render::hint(frustum(f.eye[e].tan, 0.05f, 150.0f) * eyeView(p, q), mid, hq, "PRESS R3 TO CENTRE THE MENU", "LOOK STRAIGHT AHEAD FIRST");
     }
   }
+  glDisable(GL_SCISSOR_TEST);
 }
 
 // dumps the current framebuffer as a PPM (rows flipped): for --shot test renders.
